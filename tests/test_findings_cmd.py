@@ -390,3 +390,32 @@ def test_migrate_strips_name_and_status_and_later_writes_keep_them_out(findings_
         assert "name:" not in head and "status:" not in head
     assert _run(findings_mod.Findings.Migrate, dir=root) == 0
     assert json.loads(capsys.readouterr().out)["stripped"] == []
+
+
+@pytest.mark.parametrize("header, expected", [
+    (">", "one two: three\nfour"),
+    (">-", "one two: three\nfour"),
+    ("|", "one\ntwo: three\n\nfour"),
+    ("|2-", "one\ntwo: three\n\nfour"),
+])
+def test_a_block_scalar_is_read_and_requote_leaves_it(findings_mod, tmp_path, header, expected):
+    path = tmp_path / "findings" / "active" / "block.md"
+    path.parent.mkdir(parents=True)
+    raw = "---\ndescription: %s\n  one\n  two: three\n\n  four\nseverity: low\n---\n\nbody\n" % header
+    path.write_bytes(raw.encode("utf-8"))
+    finding = findings_mod.Finding.load(path)
+    assert finding.description == expected and "two" not in finding.meta
+    assert findings_mod.FindingsStore(path.parents[1]).requote() == []
+    assert path.read_bytes().decode("utf-8") == raw
+
+
+def test_the_migrate_dry_run_shows_what_requote_would_change(findings_mod, tmp_path, capsys):
+    path = tmp_path / "findings" / "active" / "bare.md"
+    path.parent.mkdir(parents=True)
+    raw = "---\ndescription: [low] a: b\n---\n\nbody\n"
+    path.write_bytes(raw.encode("utf-8"))
+    assert _run(findings_mod.Findings.Migrate, dir=path.parents[1], dry_run=True) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["requoted"] == ["bare"]
+    assert result["requoted_lines"] == {"bare": ['description: [low] a: b -> description: "[low] a: b"']}
+    assert path.read_bytes().decode("utf-8") == raw

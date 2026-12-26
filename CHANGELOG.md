@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   editing a file starts no process for a guard of shell commands. A tool dotagents cannot place (an MCP one, say)
   still reaches the hook, and Codex's entries have no matcher. Run `dotagents init` or `overlays sync` to
   rewrite the entries.
+- A YAML block scalar (`>` or `|`) in a record's frontmatter is read as its text, and `findings requote` and
+  `migrate` leave it as written; it was flattened to the `>` alone. `findings migrate --dry-run` now lists what
+  requoting would change (`requoted`, `requoted_lines`).
 - Requirements files that pip accepts are read again. The check made before pip runs refused a version in
   parentheses (`name (>=1)`), empty extras (`name[]`), a marker whose quoted string holds characters such as `@`,
   `/` or `:`, `--hash` followed by a space, a hash other than SHA-256 outside a lock, a `# coding:` comment naming

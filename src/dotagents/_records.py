@@ -169,6 +169,51 @@ def yaml_value(raw: str, *, typed: bool = False) -> Any:
     return raw
 
 
+#: The value that opens a block scalar: `|` or `>`, an indentation and a chomping indicator, maybe a comment.
+_BLOCK_HEADER_RE = re.compile(r"^([|>])(?:[1-9][+-]?|[+-][1-9]?)?(?:\s+#.*)?$")
+
+
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip(" "))
+
+
+def _block_end(lines: "list[str]", start: int, key_indent: int) -> int:
+    """The index after the lines of a block scalar that begins at `start`: blank ones, and those indented
+    further than its key."""
+    end = start
+    while end < len(lines) and (not lines[end].strip() or _indent(lines[end]) > key_indent):
+        end += 1
+    return end
+
+
+def _block_value(header: str, lines: "list[str]") -> str:
+    """A block scalar's text. `|` keeps its line breaks; `>` joins the lines of a paragraph, a blank line
+    or a further indented one keeping the break. Trailing newlines are dropped: a field is one value."""
+    while lines and not lines[-1].strip():
+        lines = lines[:-1]
+    if not lines:
+        return ""
+    digit = re.search(r"[1-9]", header.split("#")[0])
+    width = int(digit.group()) if digit else min(_indent(x) for x in lines if x.strip())
+    body = [x[width:] for x in lines]
+    if header[0] == "|":
+        return "\n".join(body)
+    out, previous = "", None
+    for line in body:
+        if previous is None:
+            out = line
+        elif not line:
+            out += "\n"
+        elif not previous:
+            out += line
+        elif previous[0] in " \t" or line[0] in " \t":
+            out += "\n" + line
+        else:
+            out += " " + line
+        previous = line
+    return out
+
+
 def parse_frontmatter(text: str, *, typed: bool = False) -> "tuple[dict[str, Any], str, bool]":
     """Parse YAML frontmatter from ``text`` -> ``(meta, body, had_frontmatter)``."""
     m = _FRONTMATTER_RE.match(text)
@@ -192,6 +237,11 @@ def parse_frontmatter(text: str, *, typed: bool = False) -> "tuple[dict[str, Any
             continue
         k = key.strip()
         val_raw = rest.strip()
+        if _BLOCK_HEADER_RE.match(val_raw):
+            end = _block_end(lines, i + 1, _indent(line))
+            meta[k] = _block_value(val_raw, lines[i + 1:end])
+            i = end
+            continue
         if not val_raw:
             # Check for indented block list (`  - item` or `- item`)
             items: "list[Any]" = []
@@ -260,11 +310,19 @@ def requote_frontmatter(text: str) -> str:
         return text
     start, end = m.start(1) + shift, m.end(1) + shift
     out = []
+    block_of: "Optional[int]" = None  # the indentation of the key whose block scalar these lines are
     for line in text[start:end].splitlines(True):
         ln = line.rstrip("\r\n")
+        if block_of is not None:
+            if not ln.strip() or _indent(ln) > block_of:
+                out.append(line)
+                continue
+            block_of = None
         key, sep, value = ln.partition(":")
         bare = value.strip()
-        if sep and key.strip() and bare and yaml_value(bare) == bare and yaml_scalar(bare) != bare:
+        if sep and _BLOCK_HEADER_RE.match(bare):
+            block_of = _indent(ln)
+        elif sep and key.strip() and bare and yaml_value(bare) == bare and yaml_scalar(bare) != bare:
             ln = "%s: %s" % (key, yaml_scalar(bare))
         out.append(ln + line[len(line.rstrip("\r\n")):])
     block = "".join(out)

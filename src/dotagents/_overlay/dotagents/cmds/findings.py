@@ -36,6 +36,7 @@ from dotagents._records import (
     coerce_attr_value,
     format_query_result,
     open_provider,
+    _BLOCK_HEADER_RE,
     parse_frontmatter,
     query_records,
     render_frontmatter,
@@ -141,7 +142,9 @@ class Finding:
             # Keep raw-string values for description/name even if bare word looks bool/number
             for line in m.group(1).splitlines():
                 key, sep, value = line.partition(":")
-                if sep and key.strip() in ("name", "description", "status", "created", "processed", "updated"):
+                # An indented line or a block scalar's header is not the whole value: the parsed one stands.
+                if (sep and key.strip() in ("name", "description", "status", "created", "processed", "updated")
+                        and key == key.lstrip() and not _BLOCK_HEADER_RE.match(value.strip())):
                     meta[key.strip()] = str(_yaml_text(value.strip()))
         else:
             body = text
@@ -481,15 +484,20 @@ class FindingsStore:
         moved: "list[str]" = []
         requoted: "list[str]" = []
         stripped: "list[str]" = []
+        requoted_lines: "dict[str, list[str]]" = {}
         removed_index = False
         for finding in self.all():
             text = finding.path.read_bytes().decode("utf-8")
-            if not dry_run:
-                fixed = requote_frontmatter(text)
-                if fixed != text:
+            fixed = requote_frontmatter(text)
+            if fixed != text:
+                requoted.append(finding.name)
+                if dry_run:
+                    requoted_lines[finding.name] = [
+                        "%s -> %s" % (old, new)
+                        for old, new in zip(text.splitlines(), fixed.splitlines()) if old != new]
+                else:
                     write_text_lf(finding.path, fixed)
-                    requoted.append(finding.name)
-                    text = fixed
+                text = fixed
             head = _FRONTMATTER_RE.match(text)
             if head and _DERIVED_KEY_RE.search(head.group(1)):
                 if not dry_run:
@@ -513,7 +521,10 @@ class FindingsStore:
             if not dry_run:
                 idx.unlink()
             removed_index = True
-        return {"moved": moved, "requoted": requoted, "stripped": stripped, "removed_index": removed_index}
+        result = {"moved": moved, "requoted": requoted, "stripped": stripped, "removed_index": removed_index}
+        if dry_run:
+            result["requoted_lines"] = requoted_lines
+        return result
 
     def provider_info(self, agents_root: "Optional[Path]" = None) -> "dict[str, Any]":
         fs = FolderStore(
