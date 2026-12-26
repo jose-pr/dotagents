@@ -23,6 +23,10 @@ absent() { if [ -e "$1" ] || [ -L "$1" ]; then fail "unexpected $1"; fi; }
 SCRATCH=$(mktemp -d)
 trap 'rm -rf "$SCRATCH"' EXIT
 
+# A Rust toolchain is the machine's, not the user's configuration: rustup finds it through the real HOME.
+if [ -d "$HOME/.rustup" ]; then export RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}; fi
+if [ -d "$HOME/.cargo" ]; then export CARGO_HOME=${CARGO_HOME:-$HOME/.cargo}; fi
+
 # new_home: a fresh HOME (and USERPROFILE, which is what Path.home() reads on Windows) with a git
 # identity, no scope inherited from the caller's session, and an empty working directory.
 new_home() {
