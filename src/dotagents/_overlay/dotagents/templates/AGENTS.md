@@ -17,9 +17,9 @@ Startup: annotate that you read `{{AGENTS_MD}}`.
   file (`$<NAME>_OVERLAY_ROOT/<path>`). The user's additions live at the same `<path>`
   under this config directory and the project's `.agents/`: read them with the overlay
   file; they extend it and win on conflict
-  (`dotagents context` lists the ones it finds). Never write user-specific text into an overlay file.
+  (`dotagents context` lists the ones it finds). Never put user text in an overlay file.
 - **Global-config misses**: if these instructions caused a mistake or rework, or you
-  have an improvement idea, record it and move on; don't edit the config:
+  have an idea, record it and move on; don't edit the config:
   `dotagents findings add -g "<one line>" -b "<what happened, evidence>"`. List the
   queue with `dotagents findings list -g` (project queue: drop `-g`). Triage changes
   the config (a fact goes into a `kb/` file routed from "Load on demand") or decides
@@ -36,6 +36,6 @@ Startup: annotate that you read `{{AGENTS_MD}}`.
   rules and routing below the end marker.
 
 ## Load on demand
-Read the matching file BEFORE such a task; skip it otherwise, never preemptively.
+Read the matching file BEFORE such a task, never preemptively.
 Nothing ships here by default — add one routing line per file as you grow it.
 <!-- dotagents:end -->
