@@ -31,20 +31,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   whatever its `match`, and its deny and ask count, but its allow, and the input it carries, count only
   when the hook has no `match` or names `other`; another's is reported `hook-not-applied` `allow`.
   The vendored `coqui_aos` and the hook vectors move to specification revision c2f6d88.
-- What an overlay's plain `http://` MCP server or `git://` skill source is reported as is `plain-transport`
+- **Breaking:** what an overlay's plain `http://` MCP server or `git://` skill source is reported as is `plain-transport`
   (it was `insecure-transport`), the specification's name from revision 78f84b6. No file names it, so
   only a program reading that output has to follow. The vendored `coqui_aos` moves to coqui-aos fb732b2.
 - An overlay whose environment names a variable that is not a name (`A=B`), or whose manifest names a path
   outside the overlay, is refused with `invalid-reference` when it is applied, not only by `validate`. What a
   refusal quotes from a manifest has control and invisible characters escaped and is cut at 256 characters.
-- Claude Code's `CwdChanged` hook only pins `AGENTS_PROJECT_ROOT`. It also printed the new directory's
+- **Breaking:** Claude Code's `CwdChanged` hook only pins `AGENTS_PROJECT_ROOT`. It also printed the new directory's
   `AGENTS.md`, which Claude Code (2.1.358) gives to nobody. `init` replaces the old entry and removes its
   PowerShell twin; `ClaudeAgent.CWD_CHANGED_COMMAND_POWERSHELL` is gone.
-
 - A stdio MCP server an overlay declares starts with the environment the active overlays build (their `env`, env
   files, env scripts, paths and root variables), and the text of its own `env` reads it. It got six variables and
   its overlay's root before. Your own shell's variables still reach it only through a grant and `env_passthrough`,
-  and one that is not granted is now named in a warning. Set in `overlay.cfg`, nothing else has to change.
+  and one that is not granted is now named in a warning.
 
 ### Added
 
@@ -95,7 +94,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- `Overlay.skills()` is the skills an overlay carries; `Overlay.skills_elsewhere()` the ones it names.
+- **Breaking:** `Overlay.skills()` is the skills an overlay carries; `Overlay.skills_elsewhere()` the ones it names.
 
 - Overlay hooks (their validation, plan, payload, `match`, the checks of a run's output and the
   combining of an event) are `coqui-aos`'s; `dotagents._aos` gives its answers as the dicts the
