@@ -36,6 +36,7 @@ from dotagents._vendor.coqui_aos import (
     state_variable,
     substitute,
 )
+from dotagents._vendor.coqui_aos._env import require_valid
 from dotagents._vendor.coqui_aos import is_sensitive_variable as is_sensitive
 from dotagents._vendor.coqui_aos import valid_relative_path as valid_relpath
 
@@ -198,9 +199,11 @@ def version_tuple(text: str) -> "tuple[int, int, int]":
 
 class Refused(Exception):
     """A declaration a consumer refuses to apply. ``code`` is the vectors'
-    class, ``subject`` a variable name or a path, never a value."""
+    class, ``subject`` a variable name or a path, never a value; it and ``detail`` are escaped and
+    cut as a :class:`coqui_aos.Error`'s subject is, so an overlay's text cannot drive a terminal."""
 
     def __init__(self, code: str, subject: str, detail: str = ""):
+        subject, detail = (Error(Class.INVALID_REFERENCE, text).subject for text in (subject, detail))
         super().__init__("%s: %s%s" % (code, subject, " (%s)" % detail if detail else ""))
         self.code = code
         self.subject = subject
@@ -630,6 +633,10 @@ def apply_overlay(env: Environment, manifest: "dict[str, Any]", ctx: Context,
 
     Text values are substituted as they are set, against ``env`` as it
     stands, with ``ctx``'s :meth:`Context.placeholders` seen too."""
+    try:
+        require_valid(manifest)
+    except Error as error:
+        raise Refused(error.class_.value, error.subject)
     paths = overlay_paths(manifest, ctx)
     listed = {entry["variable"].upper() for entry in paths}
     for name in manifest.get("env", {}):
@@ -762,7 +769,7 @@ def plan(manifest: "dict[str, Any]", ctx: Context, *, pinned: bool, enforces_net
             else:
                 ungranted.add("env:" + name)
         if insecure_url(server.get("url", "")):
-            weakenings.append(("insecure-transport", server["name"]))
+            weakenings.append(("plain-transport", server["name"]))
     for entry in manifest.get("env", {}).values():
         if is_reference(entry) and entry.get("optional") and not secrets.granted(entry):
             ungranted.add(reference_name(entry))

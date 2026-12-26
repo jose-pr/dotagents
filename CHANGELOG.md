@@ -31,6 +31,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   whatever its `match`, and its deny and ask count, but its allow, and the input it carries, count only
   when the hook has no `match` or names `other`; another's is reported `hook-not-applied` `allow`.
   The vendored `coqui_aos` and the hook vectors move to specification revision c2f6d88.
+- What an overlay's plain `http://` MCP server or `git://` skill source is reported as is `plain-transport`
+  (it was `insecure-transport`), the specification's name from revision 78f84b6. No file names it, so
+  only a program reading that output has to follow. The vendored `coqui_aos` moves to coqui-aos fb732b2.
+- An overlay whose environment names a variable that is not a name (`A=B`), or whose manifest names a path
+  outside the overlay, is refused with `invalid-reference` when it is applied, not only by `validate`. What a
+  refusal quotes from a manifest has control and invisible characters escaped and is cut at 256 characters.
 
 ### Added
 

@@ -404,6 +404,8 @@ class _Check:
                 self.harness(value, at)
             elif key == "hooks":
                 self.hooks(value, at)
+            elif key == "knowledge":
+                self.knowledge(value, at)
             elif key == "about":
                 self.about(value, at)
 
@@ -766,6 +768,33 @@ class _Check:
                     self.boolean(item, there)
                 elif key in ("model", "effort"):
                     self.string(item, there, bool)
+                elif key == "delegate":
+                    self.delegate(item, there)
+
+    def delegate(self, value: Any, at: str) -> None:
+        """A harness's delegation hint: `default`, `sources` and `max_running`, and no other key."""
+        if not isinstance(value, dict):
+            self.fail(Class.SCHEMA, at)
+            return
+        for key, item in value.items():
+            there = _join(at, key)
+            if key == "default":
+                self.string(item, there, bool)
+            elif key == "sources":
+                self.each(item, there, lambda entry, here: self.string(entry, here, bool))
+                self.unique(item, there)
+            elif key == "max_running":
+                self.integer(item, there, 0, 2147483647)
+            else:
+                self.fail(Class.SCHEMA, there)
+
+    def knowledge(self, value: Any, at: str) -> None:
+        """The hint that the overlay's knowledge is meant to be served: ``serve``, a boolean."""
+        if not isinstance(value, dict) or any(key != "serve" for key in value):
+            self.fail(Class.SCHEMA, at)
+            return
+        if "serve" in value:
+            self.boolean(value["serve"], _join(at, "serve"))
 
     def about(self, value: Any, at: str) -> None:
         known = ("summary", "icon", "homepage", "repository", "license", "authors", "tags")

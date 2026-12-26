@@ -109,7 +109,7 @@ class SkillPlan:
     ``unpinned``, ``not_fetched`` (a consumer that does not fetch), ``name_mismatch`` (a bundled
     ``SKILL.md`` naming another skill) and ``shadowing`` (an earlier holder keeps the name).
     ``ambiguous`` adds the labels of the catalogs that offered it; ``non_defaults`` are
-    ``(id, name, overlay)`` for ``insecure-transport`` and ``private-source``. ``delivered``
+    ``(id, name, overlay)`` for ``plain-transport`` and ``private-source``. ``delivered``
     maps each name to its overlay, ``collisions`` lists the lowercase names offered by more than
     one holder, and ``to_fetch`` is what the caller has to fetch.
     """
@@ -233,7 +233,7 @@ def resolve_skills(
                 if lowered.startswith("git+"):
                     lowered = lowered[4:]
                 if lowered.startswith(("http://", "git://")):
-                    plan.non_defaults.append(("insecure-transport", entry.name, identity))
+                    plan.non_defaults.append(("plain-transport", entry.name, identity))
                 if host_is_private(source_host(location)):
                     plan.non_defaults.append(("private-source", entry.name, identity))
             held = bundled_held(identity) if bundled else elsewhere_held(key, planned.pin)

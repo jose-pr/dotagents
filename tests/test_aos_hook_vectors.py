@@ -1,10 +1,10 @@
 """The AOS hook conformance vectors, run through what dotagents gives the hook modules: its
 adapters over ``coqui_aos`` (``hooks_of``, ``hook_plan``, ``fire_event``, ``apply_pre_env``).
 
-``hooks.json`` is the specification's file of that name. ``hooks_validation.json`` and
-``hooks_compose.json`` hold the hook cases of its ``validation.json`` and ``compose.json`` (the
-rest of those files are ``coqui_aos``'s to run); with ``AGENTS_AOS_VECTORS`` naming a
-checkout of the specification the same cases are taken from its files.
+``hooks.json`` and the ``pre-env`` cases of ``compose.json`` are the specification's files of those
+names; ``hooks_validation.json`` holds the hook cases of its ``validation.json`` (the rest of that
+file is ``coqui_aos``'s to run). With ``AGENTS_AOS_VECTORS`` naming a checkout of the specification
+they are taken from its files.
 """
 
 from __future__ import annotations
@@ -104,7 +104,8 @@ def test_validation(case):
                for _code, found in issues), (at, issues)
 
 
-COMPOSE = cases("compose.json", lambda c: c["id"].startswith("env-pre-env"))
+COMPOSE = [case for case in json.loads(((Path(SPEC) if SPEC else HERE) / "compose.json").read_text(encoding="utf-8"))["cases"]
+           if case["id"].startswith("env-pre-env")]
 
 
 @pytest.mark.parametrize("case", COMPOSE, ids=ids(COMPOSE))

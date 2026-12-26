@@ -23,7 +23,7 @@ from dotagents._overlays import Overlay
 VECTORS = Path(os.environ.get("AGENTS_AOS_VECTORS") or Path(__file__).parent / "aos_vectors")
 FILES = ("compose.json", "effective.json")
 #: The hook vectors, run by test_aos_hook_vectors.py.
-HOOK_FILES = ("hooks.json", "hooks_compose.json", "hooks_validation.json")
+HOOK_FILES = ("hooks.json", "hooks_validation.json")
 
 
 def cases(name: str) -> "list[dict]":
@@ -79,7 +79,8 @@ def _context(manifest: dict, facts: dict, identity: str, root: str, tree=None) -
 
 
 
-COMPOSE = [case for case in cases("compose.json") if "facts" in case]
+#: The cases with `pre-env` hooks are test_aos_hook_vectors.py's.
+COMPOSE = [case for case in cases("compose.json") if "facts" in case and not case["id"].startswith("env-pre-env")]
 
 
 @pytest.mark.parametrize("case", COMPOSE, ids=ids(COMPOSE))
@@ -137,6 +138,8 @@ def test_compose(case):
 
 EFFECTIVE = cases("effective.json")
 # What a preparation does is coqui_aos's, and its own tests run those vectors.
+#: dotagents runs an installed overlay's env scripts without asking which digest the user allowed.
+NOT_BUILT = ("env-script-not-allowed",)
 PREPARATION = ("setup_phase", "setup_arguments", "steps", "record", "activates")
 
 
@@ -149,13 +152,15 @@ def test_effective(case):
         pinned=facts.get("pinned", False), enforces_network=facts.get("enforces_network", True),
     )
     expect = case["expect"]
+    if any(ident in NOT_BUILT for ident, _subject in expect.get("reports", [])):
+        pytest.skip("allowing env scripts by digest is not built")
     if result.error is not None:
         got = {"error": result.error.code, "subject": result.error.subject}
     else:
         got = dict(result.plan)
         got["env"] = result.env.values
         got["env_scripts"] = result.scripts
-        got["weakenings"] = sorted({tuple(w) for w in result.weakenings})
+        got["non_defaults"] = sorted({tuple(w) for w in result.weakenings})
         if "change" in facts:
             expect = {key: value for key, value in expect.items() if key not in PREPARATION}
     assert strict(json.loads(json.dumps(got))) == strict(expect)

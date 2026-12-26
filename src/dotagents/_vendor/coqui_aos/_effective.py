@@ -320,7 +320,7 @@ def effective(manifest: Document, facts: Facts) -> Effective:
             authority = url[7:].split("/", 1)[0].split("?", 1)[0]
             host = (authority.rsplit(":", 1)[0] if ":" in authority else authority).lower()
             if host not in ("localhost", "[::1]") and not host.startswith("127."):
-                non_defaults.append(NonDefaultSetting(NonDefaultId.INSECURE_TRANSPORT, _text(server, "name")))
+                non_defaults.append(NonDefaultSetting(NonDefaultId.PLAIN_TRANSPORT, _text(server, "name")))
     own_env = manifest.get("env")
     for entry in own_env.values() if isinstance(own_env, dict) else ():
         if is_reference(entry) and entry.get("optional") is True and not facts.granted(entry):
