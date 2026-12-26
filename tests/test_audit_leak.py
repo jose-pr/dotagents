@@ -150,7 +150,7 @@ def test_check_templates_without_overlays_is_not_a_pass(tmp_path):
 def test_repo_gitignore_has_what_the_template_check_requires():
     """The standard this repo's audit holds the reference .gitignore to."""
     text = (REPO / ".gitignore").read_text(encoding="utf-8")
-    for needle in ("\n.agents\n", "*.local.*", "CLAUDE*", ".claude"):
+    for needle in ("\n.agents\n", "*.local.*", "\n/CLAUDE.md\n", "CLAUDE.local.md", ".claude"):
         assert needle in text, needle
 
 

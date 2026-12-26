@@ -226,7 +226,8 @@ def check_templates(root: Path, overlays: Optional[Path] = None) -> List[str]:
         # .agents (D55: `private-sync link` makes it a symlink, which a
         # directory-only pattern would not match).
         ck(".gitignore", lambda: has(".gitignore",
-                                     ["\n.agents\n", "*.local.*", "CLAUDE*", ".claude"]))
+                                     ["\n.agents\n", "*.local.*", "\n/CLAUDE.md\n", "CLAUDE.local.md",
+                                      ".claude"]))
         ck("docs-index.md", lambda: has("docs-index.md", ["#"]))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

@@ -10,7 +10,8 @@
 # directory-only `.agents/` would not match it.
 .agents
 *.local.*
-CLAUDE*
+/CLAUDE.md
+CLAUDE.local.md
 .claude
 
 # Python
