@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Requirements files that pip accepts are read again. The check made before pip runs refused a version in
+  parentheses (`name (>=1)`), empty extras (`name[]`), a marker whose quoted string holds characters such as `@`,
+  `/` or `:`, `--hash` followed by a space, a hash other than SHA-256 outside a lock, a `# coding:` comment naming
+  an encoding other than UTF-8, and a byte-order mark at the start of the file. It still refuses options other
+  than `--hash`, URLs, paths, archive names and `${VARIABLE}`, and in a lock a package not pinned with `==` or a
+  hash other than SHA-256 with 64 hexadecimal digits. The vendored `coqui_aos` moves to coqui-aos ca3b6b2.
+- `pip install dotagents-cli` takes `ruamel.yaml` from 0.18.0 again. The `.pyz` still carries 0.19.1, the first
+  release with no compiled package.
+- An overlay's `routing` or `rules` entry that leaves a code fence open goes into `AGENTS.md` again, with a
+  warning and the fence closed after it so the managed block still ends; it was left out. An entry that holds
+  one of dotagents' marker lines is still left out.
+
 ## [0.9.4] - 2026-12-26
 
 ### Security

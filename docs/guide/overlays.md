@@ -496,8 +496,8 @@ is not pinned `unlocked-dependencies`.
   (only some is refused, `partial-lock`), a declared `lock` too (its `lock_digest`
   checked first); a lock installs with `--require-hashes --no-deps
   --only-binary=:all:`. Requirement lines only (`name[extras] versions ; marker`, with
-  `--hash=sha256:` options): no `-r`, index option, URL, path, archive name or variable, and no
-  version in parentheses. A
+  `--hash` options): no `-r`, index option, URL, path, archive name or `${VARIABLE}`. In a
+  lock every hash is `--hash=sha256:` with 64 hexadecimal digits. A
   `package.json` is pinned by the `package-lock.json` beside it: `npm ci`, else `npm
   install`. npm works from copies of those two files only, so no `.npmrc` in an
   overlay configures it.
