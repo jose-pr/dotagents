@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import Any, Iterable, Optional
 
 from dotagents import _aos
+from dotagents._vendor.coqui_aos._requirements import requirement_lines
 
 #: Beside an environment's generations: the name of the one in use.
 CURRENT = "current"
@@ -293,10 +294,9 @@ def _build_python(scope: Any, store: Path, chosen: "list[tuple[Any, dict[str, An
         if problems:
             raise DependencyError("refusing to install: %s" % "; ".join(problems))
         text = path.read_bytes().decode("utf-8")
-        for line in re.sub(r"\\\r?\n", " ", text).splitlines():
-            line = re.sub(r"(?:^|\s)#.*$", "", line).strip()
-            if line:
-                lines.append(line if locked else _HASH.sub("", " " + line).strip())
+        # The reader the check used: pip gets the lines that were judged, and no others.
+        for _number, line in requirement_lines(text):
+            lines.append(line if locked else _HASH.sub("", " " + line).strip())
     combined = target.parent / (".requirements-%s.txt" % target.name)
     from dotagents._fs import write_text_lf
 

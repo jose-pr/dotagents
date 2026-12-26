@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+
+- The check of an overlay's `requirements.txt` or lock file, made before pip runs, let through lines it should
+  refuse. An option could hide behind a comment (after a carriage return, a form feed or another line ending pip
+  knows) or stand after a package with one dash (`name -r other.txt`), and a local path, an archive's name or a
+  `${VARIABLE}` passed as a package name. pip obeys such a line: it can read another file, use another package
+  index, or install code from a place you were never shown. Every line pip would read is now checked, by the same
+  reader that prepares what pip gets, and a file is accepted only when each line is a package name with its
+  extras, versions, marker and SHA-256 hashes, or a comment. In a lock every package needs a SHA-256 hash.
+  A version in parentheses (`name (>=1)`) is refused too: write `name>=1`. Run `dotagents overlays sync` after
+  upgrading: it checks the files of your overlays again, and names the line it refuses. The vendored `coqui_aos`
+  moves to coqui-aos 5bf65cf.
+
 ### Changed
 
 - `dotagents init` run from an interpreter outside the store's `.pyvenv/` warns before it writes wrappers that run that interpreter in place of the store's.
@@ -125,6 +138,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `dotagents init -g --agents antigravity` takes the block an old dotagents left in `~/.gemini/config/AGENTS.md`
   out of it and keeps the rest of the file. Antigravity reads that file, so the old rules hid the current ones;
   `dotagents context` also knows now that Antigravity loads it.
+- A package on the line after a comment that ends in a backslash is installed. It was left out without a word.
 - An overlay's `routing` or `rules` entry that holds one of dotagents' own marker lines, or a code fence it never
   closes, is left out of `AGENTS.md` with an error. It ended the managed block early, so what followed was
   taken for your own text and stayed after the overlay was removed.

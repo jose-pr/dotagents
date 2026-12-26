@@ -17,11 +17,11 @@ from pathlib import Path
 from dotagents._vendor import coqui_aos
 import pytest
 
-from dotagents import _aos
+from dotagents import _aos, _pyvenv
 from dotagents._overlays import Overlay
 
 VECTORS = Path(os.environ.get("AGENTS_AOS_VECTORS") or Path(__file__).parent / "aos_vectors")
-FILES = ("compose.json", "effective.json", "servers.json")
+FILES = ("compose.json", "effective.json", "requirements.json", "servers.json")
 #: The hook vectors, run by test_aos_hook_vectors.py.
 HOOK_FILES = ("hooks.json", "hooks_validation.json")
 
@@ -50,6 +50,19 @@ def test_every_vector_file_is_run():
 def test_the_vendored_copy_names_its_revision():
     revision = (Path(__file__).parent / "aos_vectors" / "REVISION").read_text(encoding="utf-8").split()
     assert revision[0] == "Boriken-Dev/agent-overlay-spec" and len(revision[1]) == 40
+
+
+@pytest.mark.parametrize("case", cases("requirements.json"), ids=ids(cases("requirements.json")))
+def test_requirements(case, tmp_path):
+    """What dotagents asks before pip runs, over the file's bytes."""
+    path = tmp_path / "requirements.txt"
+    path.write_bytes(case["text"].encode("utf-8"))
+    problems = _pyvenv.check_dependencies(path, case["locked"], None)
+    if "error" in case["expect"]:
+        assert case["expect"] == {"error": "invalid-requirements"} and problems
+        assert len(problems) == len(set(problems)), "each problem is reported once"
+    else:
+        assert case["expect"] == {"valid": True} and problems == []
 
 
 

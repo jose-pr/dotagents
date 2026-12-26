@@ -495,7 +495,9 @@ is not pinned `unlocked-dependencies`.
 - **Pinned.** A requirements file is a lock when every requirement has a `--hash`
   (only some is refused, `partial-lock`), a declared `lock` too (its `lock_digest`
   checked first); a lock installs with `--require-hashes --no-deps
-  --only-binary=:all:`. Requirement lines only: no `-r`, index option, URL or path. A
+  --only-binary=:all:`. Requirement lines only (`name[extras] versions ; marker`, with
+  `--hash=sha256:` options): no `-r`, index option, URL, path, archive name or variable, and no
+  version in parentheses. A
   `package.json` is pinned by the `package-lock.json` beside it: `npm ci`, else `npm
   install`. npm works from copies of those two files only, so no `.npmrc` in an
   overlay configures it.

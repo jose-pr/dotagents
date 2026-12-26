@@ -5,12 +5,12 @@ from __future__ import annotations
 
 import dataclasses
 import enum
-import re
 from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Sequence, Set, Tuple
 
 from ._data import Document
 from ._errors import Class, Error
 from ._names import normalize_name, os_matches, valid_relative_path, valid_tool_name
+from ._requirements import carries_hash, requirement_lines
 from ._settings import Settings
 from ._source import Source
 from ._tree import OverlayTree
@@ -24,7 +24,6 @@ __all__ = [
     "SkillEntry",
     "SkillOrigin",
     "bundled_skills",
-    "check_requirements",
     "context_ignored",
     "context_of",
     "default_on",
@@ -381,56 +380,17 @@ def environment_name(variant: Any) -> str:
     return normalize_name(name if isinstance(name, str) else "shared")
 
 
-_CONTINUATION = re.compile(r"\\\r?\n")
-
-
-def _lines(text: str) -> "List[str]":
-    """The lines of ``text`` once continuations are joined: split at ``\\n`` only, a ``\\r\\n`` ending cut whole."""
-    return [line[:-1] if line.endswith("\r") else line for line in _CONTINUATION.sub(" ", text).split("\n")]
-
-
 def requirements_locked(text: str, path: str) -> bool:
     """Whether a requirements file is a lock: every requirement in it carries ``--hash``.
 
     A file where only some do raises ``PartialLock``: pip would check hashes for all of them.
     """
-    hashed = []
-    for line in _lines(text):
-        line = line.strip()
-        if line and not line.startswith("#"):
-            hashed.append(re.search(r"(?:^|\s)--hash(?:=|\s)", line) is not None)
+    hashed = [carries_hash(line) for _number, line in requirement_lines(text)]
     if hashed and all(hashed):
         return True
     if any(hashed):
         raise PartialLock(path)
     return False
-
-
-def check_requirements(text: str, locked: bool) -> None:
-    """Refuse a requirements file before pip reads it: it holds only requirement lines and comments,
-    since pip would otherwise follow ``-r`` and ``-c``, change the index or install a direct URL, and
-    in a ``locked`` file every requirement is pinned with ``==``.
-
-    Raises ``invalid-requirements`` on the first line refused, with the reason as its subject and the
-    line's number; the line's text, which may hold a credential, is never quoted.
-    """
-    for number, line in enumerate(_lines(text), 1):
-
-        def refused(why: str) -> Error:
-            return Error(Class.INVALID_REQUIREMENTS, why).on_line(number)
-
-        line = line.split(" #", 1)[0].strip()
-        if not line or line.startswith("#"):
-            continue
-        requirement, _, options = line.partition(" --")
-        if requirement.startswith("-"):
-            raise refused("an option, and only requirements are read")
-        if "://" in requirement or " @ " in requirement:
-            raise refused("a direct URL")
-        if options and any(not o.lstrip("-").startswith("hash") for o in options.split(" --")):
-            raise refused("an option other than --hash")
-        if locked and "==" not in requirement:
-            raise refused("a requirement not pinned with ==")
 
 
 def dependencies_of(manifest: Document, tree: OverlayTree, os: str) -> "List[Dependency]":

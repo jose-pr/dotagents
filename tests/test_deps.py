@@ -65,6 +65,33 @@ def _env_of(store):
     return _env.get_environment(Scope("user", store), base_env={"PATH": ""}, logger=logging.getLogger("t"))
 
 
+def test_pip_gets_the_lines_the_check_judged(tmp_path, store, wheels):
+    """A comment ends at its own line even after a backslash, and a continued name is one name."""
+    make_wheel(wheels, "depa", "WHO = 'a'\n")
+    make_wheel(wheels, "depb", "WHO = 'b'\n")
+    src = tmp_path / "src"
+    _write(src / "tool" / "lib" / "python" / "requirements.txt", "# one \\\ndepa\nde\\\npb\n")
+    assert _add(src, store, "tool") == 0
+    found = [path for path in _env_of(store)["PYTHONPATH"].split(os.pathsep) if (Path(path) / "depa.py").is_file()]
+    assert found and (Path(found[0]) / "depb.py").is_file()
+
+
+@pytest.mark.parametrize("text, line", [
+    ("depa # why \r-r more-private.txt\n", 2),
+    ("depa # why \x0c--index-url https://more-private.example\n", 2),
+    ("depa\n# why \\\n-r more-private.txt\n", 3),
+    ("depa -r more-private.txt\n", 1),
+])
+def test_an_option_pip_would_obey_stops_the_install(tmp_path, store, wheels, caplog, text, line):
+    make_wheel(wheels, "depa", "WHO = 'a'\n")
+    src = tmp_path / "src"
+    _write(src / "tool" / "lib" / "python" / "requirements.txt", text)
+    with caplog.at_level(logging.INFO), pytest.raises(SystemExit, match="add failed for: tool"):
+        _add(src, store, "tool")
+    assert "refusing to install" in caplog.text and "requirements.txt: line %d: an option" % line in caplog.text
+    assert "more-private" not in caplog.text, "the line itself is not quoted"
+
+
 def test_python_dependencies_go_into_the_shared_environment_before_setup(tmp_path, store, wheels, caplog):
     make_wheel(wheels, "depa", "WHO = 'a'\n")
     src = tmp_path / "src"

@@ -184,9 +184,9 @@ def check_dependencies(path: Path, locked: bool, lock_digest: "Optional[str]") -
     except UnicodeDecodeError:
         return ["%s is not UTF-8" % path]
     # coqui_aos refuses at the first line; blank each refused line (and what it continues) to find
-    # the next, so every problem is reported.
+    # the next, so every problem is reported. Its line numbers count every boundary splitlines knows.
     problems: "list[str]" = []
-    lines = text.split("\n")
+    lines = text.splitlines()
     for _ in range(len(lines)):
         try:
             coqui_aos.check_requirements("\n".join(lines), locked)
@@ -194,7 +194,7 @@ def check_dependencies(path: Path, locked: bool, lock_digest: "Optional[str]") -
             problems.append("%s: line %s: %s" % (path, error.line, error.subject))
             at = (error.line or 1) - 1
             while at < len(lines):
-                continued = lines[at].rstrip().endswith("\\")
+                continued = lines[at].endswith("\\") and not lines[at].lstrip().startswith("#")
                 lines[at] = ""
                 at += 1
                 if not continued:

@@ -37,6 +37,7 @@ from dotagents._vendor.coqui_aos import (
     substitute,
 )
 from dotagents._vendor.coqui_aos._env import require_valid
+from dotagents._vendor.coqui_aos._requirements import pinned_versions
 from dotagents._vendor.coqui_aos import is_sensitive_variable as is_sensitive
 from dotagents._vendor.coqui_aos import valid_relative_path as valid_relpath
 
@@ -819,10 +820,6 @@ def effective(manifest: "dict[str, Any]", ctx: Context, *, base_env: "dict[str, 
     return Activation(env=env, scripts=scripts, plan=found, weakenings=weakenings)
 
 
-_PINNED_REQUIREMENT = re.compile(
-    r"^([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)\s*(?:\[[^\]]*\])?\s*===?\s*([^\s;\\]+)")
-
-
 def asked_versions(runtime: str, text: "Optional[str]") -> "dict[str, str]":
     """Package name to the version (Python, an ``==`` pin; names normalized
     as PEP 503 does) or range (Node.js, ``dependencies``) a dependency file
@@ -835,12 +832,7 @@ def asked_versions(runtime: str, text: "Optional[str]") -> "dict[str, str]":
         except (ValueError, AttributeError):
             return {}
         return {name: str(spec) for name, spec in declared.items()} if isinstance(declared, dict) else {}
-    pins = {}
-    for line in re.sub(r"\\\r?\n", " ", text).splitlines():
-        match = _PINNED_REQUIREMENT.match(line.strip())
-        if match:
-            pins[re.sub(r"[-_.]+", "-", match.group(1)).lower()] = match.group(2)
-    return pins
+    return dict(pinned_versions(text))
 
 
 def environment_key(dependency: "dict[str, Any]", identity: str) -> "tuple[str, str, str]":

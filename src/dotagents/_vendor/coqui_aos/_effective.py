@@ -6,7 +6,6 @@ from __future__ import annotations
 import dataclasses
 import enum
 import json
-import re
 from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Set, Tuple
 
 from ._data import Document
@@ -34,6 +33,7 @@ from ._env import (
 )
 from ._errors import Class, Error
 from ._names import root_variable, state_variable
+from ._requirements import pinned_versions
 from ._tree import OverlayTree
 
 __all__ = [
@@ -455,51 +455,6 @@ class Environments:
     left: List[LeftEnvironment] = dataclasses.field(default_factory=list)
 
 
-_CONTINUATION = re.compile(r"\\\r?\n")
-
-
-def _pinned_requirement(line: str) -> "Optional[Tuple[str, str]]":
-    """``name[extras] == version`` at the start of a requirement line: the name normalized as PEP 503
-    does, and the version."""
-    if not line or not (line[0].isascii() and line[0].isalnum()):
-        return None
-    end = 0
-    while end < len(line) and line[end].isascii() and (line[end].isalnum() or line[end] in "._-"):
-        end += 1
-    name = line[:end].rstrip("._-")
-    after = line[len(name) :]
-    if not after or not (after[0].isspace() or after[0] in "[="):
-        return None
-    rest = after.lstrip()
-    if rest.startswith("["):
-        close = rest.find("]")
-        if close < 0:
-            return None
-        rest = rest[close + 1 :].lstrip()
-    if rest.startswith("==="):
-        rest = rest[3:]
-    elif rest.startswith("=="):
-        rest = rest[2:]
-    else:
-        return None
-    rest = rest.lstrip()
-    version = ""
-    for char in rest:
-        if char.isspace() or char in ";\\":
-            break
-        version += char
-    if not version:
-        return None
-    normalized = ""
-    for char in name:
-        if char in "-_.":
-            if not normalized.endswith("-"):
-                normalized += "-"
-        else:
-            normalized += char.lower() if char.isascii() else char
-    return normalized, version
-
-
 def _pins(runtime: Runtime, text: "Optional[str]") -> "Dict[str, str]":
     """Package name to the exact version or range a dependency file asks for."""
     if text is None:
@@ -516,12 +471,7 @@ def _pins(runtime: Runtime, text: "Optional[str]") -> "Dict[str, str]":
             name: spec if isinstance(spec, str) else json.dumps(spec, separators=(",", ":"))
             for name, spec in declared.items()
         }
-    out: "Dict[str, str]" = {}
-    for line in _CONTINUATION.sub(" ", text).split("\n"):
-        found = _pinned_requirement(line.strip())
-        if found is not None:
-            out[found[0]] = found[1]
-    return out
+    return dict(pinned_versions(text))
 
 
 def environments(
