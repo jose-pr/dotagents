@@ -6,12 +6,15 @@ name: Test
 #   - audit:    tools/audit.py -- the base overlay, the example overlays'
 #               manifests, and their reference templates (3.11+);
 #   - overlays: the example overlays' own test suites;
-#   - install:  CLI steps (init, overlays, link-project/sync-project) in a
-#               scratch HOME;
+#   - install:  the documented quick start, init and overlays, the private-sync
+#               overlay's link and sync, and cloud-setup.sh, in scratch HOMEs;
 #   - pyz:      tools/pyz_smoke.sh against a fresh dotagents.pyz, on Linux
 #               and Windows.
 # The example overlays live in Boriken-Dev/agent-overlays, checked out into
 # ./overlays-src by the jobs that need them.
+#
+# What the jobs after `test` check is in tools/check.sh, one check per step, so
+# `bash tools/check.sh <agent-overlays checkout>` runs the same thing locally.
 #
 # release.yml runs this workflow as its test gate (workflow_call), so a
 # release tag is never the first time any of it runs.
@@ -52,9 +55,7 @@ concurrency:
   group: test-${{ inputs.ref || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# bash everywhere (Git Bash on Windows): GitHub runs it with -eo pipefail, so a
-# crashing producer fails its pipeline. A negative check is written as an
-# explicit `if ...; then exit 1; fi`, because errexit ignores `! pipeline`.
+# bash everywhere (Git Bash on Windows).
 defaults:
   run:
     shell: bash
@@ -104,14 +105,11 @@ jobs:
         # audit.py's command surface is a duho Cmd, and it reads overlay.cfg
         # with dotagents' own manifest reader.
         run: python -m pip install -e .
-      - name: Audit repo structure and overlay manifests
-        run: python tools/audit.py --root . --overlays overlays-src
       # Personal-leak / hygiene scanning is NOT in CI (D84): it is a personal tool
       # the user runs locally before a push -- CI has no personal patterns to scan
       # for, and audit is structural only.
-      - name: Reference template checks (3.11+ only)
-        if: matrix.python-version != '3.9'
-        run: python tools/audit.py --check-templates --root . --overlays overlays-src
+      - name: Audit repo structure, overlay manifests and reference templates
+        run: bash tools/check.sh overlays-src audit
 
   overlays:
     name: Example overlays' own tests
@@ -131,21 +129,8 @@ jobs:
           python-version: "3.14"
       - name: Install the package with the dev extra
         run: python -m pip install -e ".[dev]"
-      - name: Install every overlay's lib/python/requirements.txt
-        # What dotagents installs into the agents' venv for them; their tests
-        # import it (the net overlay's curl launcher runs curlike).
-        shell: bash
-        run: |
-          for req in overlays-src/overlays/*/lib/python/requirements.txt; do
-            if [ -f "$req" ]; then python -m pip install -r "$req"; fi
-          done
       - name: Run the overlays' test suites
-        # An empty config file keeps main's own pytest settings out of the
-        # overlays' run; each overlay brings its own conftest.
-        run: |
-          printf '[pytest]\n' > "$RUNNER_TEMP/overlays-pytest.ini"
-          python -m pytest -c "$RUNNER_TEMP/overlays-pytest.ini" \
-            --rootdir overlays-src/overlays overlays-src/overlays -q -rs -p no:cacheprovider
+        run: bash tools/check.sh overlays-src overlays
 
   install:
     name: Install into scratch HOME
@@ -158,7 +143,6 @@ jobs:
         with:
           python-version: "3.12"
       - name: Fetch the example overlays
-        # The steps below resolve overlays via --repo overlays-src/overlays.
         uses: actions/checkout@v7
         with:
           repository: Boriken-Dev/agent-overlays
@@ -167,141 +151,13 @@ jobs:
       - name: Install the dotagents CLI package
         run: python -m pip install -e .
       - name: The documented quick start runs as written
-        # The block between the quickstart markers in README.md and in
-        # docs/index.md, verbatim, each in its own scratch HOME and working
-        # directory. It clones the published agent-overlays repository, as a reader would.
-        run: |
-          for doc in README.md docs/index.md; do
-            block="$RUNNER_TEMP/quickstart-$(basename "$doc" .md).sh"
-            sed -n '/<!-- quickstart:begin -->/,/<!-- quickstart:end -->/p' "$doc" \
-              | sed -n '/^```bash$/,/^```$/p' | sed '1d;$d' > "$block"
-            if [ ! -s "$block" ]; then
-              echo "$doc has no quickstart block" >&2; exit 1
-            fi
-            echo "--- $doc"; cat "$block"
-            (
-              HOME="$(mktemp -d)"
-              USERPROFILE="$HOME"
-              export HOME USERPROFILE
-              cd "$(mktemp -d)"
-              bash -eu "$block"
-            )
-          done
-      - name: Dry run (minimal base overlay via init)
-        run: python install.py init -g --dry-run
-      - name: Init lays down the base overlay only
-        run: |
-          export HOME="$(mktemp -d)"
-          python install.py init -g
-          test -f "$HOME/.agents/AGENTS.md"
-          test ! -e "$HOME/.agents/dotagents"    # no dotagents/ until you add a command
-          test ! -e "$HOME/.agents/flows"        # base imposes no flows
-      - name: Install base + opt-in overlays by name (overlay dirs)
-        run: |
-          export HOME="$(mktemp -d)"
-          python install.py init -g
-          python -m dotagents overlays add engineering python --repo overlays-src/overlays -g
-          test -f "$HOME/.agents/AGENTS.md"
-          test -f "$HOME/.agents/overlays/engineering/flows/PLAN.md"
-          test -f "$HOME/.agents/overlays/python/kb/PYTHON.md"
-      - name: Re-adding an overlay is idempotent (skips present files)
-        run: |
-          export HOME="$(mktemp -d)"
-          python install.py init -g
-          python -m dotagents overlays add engineering --repo overlays-src/overlays -g
-          out=$(python -m dotagents overlays add engineering --repo overlays-src/overlays -g 2>&1)
-          grep -qF "skip (exists)" <<<"$out"
-      - name: overlays add/list/remove into a scope (discover, not track)
-        run: |
-          export HOME="$(mktemp -d)"
-          python install.py init -g                                   # lay the base AGENTS.md
-          # add by name from the bundled source, into the user scope.
-          python -m dotagents overlays add python --repo overlays-src/overlays -g
-          test -f "$HOME/.agents/overlays/python/kb/PYTHON.md"     # installed as a dir
-          test -f "$HOME/.agents/overlays/python/overlay.cfg"     # self-describing
-          grep -qF "kb/PYTHON.md" "$HOME/.agents/AGENTS.md"        # routing merged
-          # list discovers it by presence (no registry file).
-          out=$(python -m dotagents overlays list --repo overlays-src/overlays -g)
-          grep -qF "python" <<<"$out"
-          out=$(python -m dotagents overlays list --repo overlays-src/overlays -g --json)
-          grep -qF '"installed"' <<<"$out"
-          # glob-filtered sync is a no-op-safe refresh.
-          python -m dotagents overlays sync 'py*' --repo overlays-src/overlays -g
-          # remove deletes the overlay dir AND recomposes the managed block over what
-          # remains, so the routing it merged leaves with it (the un-merge).
-          python -m dotagents overlays remove python -g
-          test ! -e "$HOME/.agents/overlays/python"
-          if grep -qF "kb/PYTHON.md" "$HOME/.agents/AGENTS.md"; then
-            echo "overlays remove left the python routing in AGENTS.md" >&2; exit 1
-          fi
-          # show describes an overlay from the source when it is not installed.
-          out=$(python -m dotagents overlays show python --repo overlays-src/overlays -g)
-          grep -qF "python (source)" <<<"$out"
-      - name: Link a project into the private store, then sync (git bootstrap)
-        run: |
-          export HOME="$(mktemp -d)"
-          git config --global user.email ci@example.invalid
-          git config --global user.name CI
-          python install.py init -g
-          python -m dotagents overlays add private-sync --repo overlays-src/overlays -g
-          test -f "$HOME/.agents/overlays/private-sync/kb/PRIVATE_SYNC.md"
-          test -f "$HOME/.agents/overlays/private-sync/hooks/private-sync-start.sh"
-          # A project with an existing .agents is adopted into the store and symlinked.
-          proj="$(mktemp -d)"
-          mkdir -p "$proj/.agents/plans"
-          echo "seed" > "$proj/.agents/plans/seed.md"
-          printf '.agents/\n' > "$proj/.gitignore"
-          python -m dotagents link-project "$proj"
-          test -L "$proj/.agents"                              # symlinked
-          test -f "$HOME/.agents/projects/$(basename "$proj")/plans/seed.md"  # adopted
-          grep -qF seed "$proj/.agents/plans/seed.md"          # reachable through the link
-          out=$(python -m dotagents link-project "$proj" 2>&1)
-          grep -qF "already" <<<"$out"                         # idempotent
-          # Bootstrap the private repo as git and commit the store.
-          python -m dotagents sync-project --remote https://example.invalid/you/.agents.git --no-pull --no-push -m "init"
-          out=$(git -C "$HOME/.agents" ls-files)
-          grep -qF "projects/$(basename "$proj")/plans/seed.md" <<<"$out"
-      - name: A .agents that is itself a git checkout is never adopted or copied back
-        run: |
-          export HOME="$(mktemp -d)"
-          git config --global user.email ci@example.invalid
-          git config --global user.name CI
-          python install.py init -g
-          # link-project/sync-project come FROM the private-sync overlay (D85), so
-          # the overlay MUST be installed before either is used.
-          python -m dotagents overlays add private-sync --repo overlays-src/overlays -g
-          proj="$(mktemp -d)"; printf '.agents\n' > "$proj/.gitignore"
-          git init -q "$proj/.agents"
-          echo "checkout" > "$proj/.agents/AGENTS.md"
-          git -C "$proj/.agents" add -A && git -C "$proj/.agents" commit -qm seed
-          out=$(python -m dotagents link-project "$proj" 2>&1)
-          grep -qF "skip:" <<<"$out"
-          test -d "$proj/.agents" && test ! -L "$proj/.agents"   # left in place, untouched
-          test ! -e "$HOME/.agents/projects/$(basename "$proj")/AGENTS.md"  # not adopted
-          out=$(python -m dotagents sync-project --project "$proj" --remote https://example.invalid/you/.agents.git --no-pull --no-push -m "sync" 2>&1)
-          grep -qF "skip copy-back" <<<"$out"
-          test ! -e "$HOME/.agents/projects/$(basename "$proj")/AGENTS.md"  # not copied back
-          # --force backs the checkout up (git state intact) and links the store. The
-          # sync above made ~/.agents a git repo, so the store is the branch layout:
-          # .agents becomes a worktree of ~/.agents on a branch named after the project.
-          python -m dotagents link-project "$proj" --force
-          test -d "$proj/.agents.bak/.git"
-          test "$(git -C "$proj/.agents" rev-parse --abbrev-ref HEAD)" = "$(basename "$proj")"
-      - name: Copy-mode link + copy-back on sync (no-symlink fallback path)
-        run: |
-          export HOME="$(mktemp -d)"
-          git config --global user.email ci@example.invalid
-          git config --global user.name CI
-          python install.py init -g
-          # link-project/sync-project come FROM the private-sync overlay (D85), so
-          # the overlay MUST be installed before either is used.
-          python -m dotagents overlays add private-sync --repo overlays-src/overlays -g
-          proj="$(mktemp -d)"; printf '.agents/\n' > "$proj/.gitignore"
-          python -m dotagents link-project "$proj" --copy
-          test -d "$proj/.agents" && test ! -L "$proj/.agents"  # real dir, not a symlink
-          echo "edit" > "$proj/.agents/plans/local.md"
-          python -m dotagents sync-project --project "$proj" --remote https://example.invalid/you/.agents.git --no-pull --no-push -m "sync"
-          test -f "$HOME/.agents/projects/$(basename "$proj")/plans/local.md"  # copied back
+        run: bash tools/check.sh overlays-src quickstart
+      - name: Init, and overlays add / list / sync / remove
+        run: bash tools/check.sh overlays-src install
+      - name: Link a project into the private store and sync it
+        run: bash tools/check.sh overlays-src private-sync
+      - name: The cloud container bootstrap
+        run: bash tools/check.sh overlays-src cloud-setup
 
   pyz:
     name: Built .pyz (${{ matrix.os }})
@@ -325,8 +181,5 @@ jobs:
           python-version: "3.12"
       - name: Install the dotagents CLI package
         run: python -m pip install -e .
-      - name: Build dotagents.pyz
-        run: python -m dotagents build-pyz --out dist/dotagents.pyz
-      - name: Smoke-test the pyz (flags, help, commands survive the zipapp)
-        # Runs in its own scratch HOME/USERPROFILE and working directory.
-        run: bash tools/pyz_smoke.sh dist/dotagents.pyz overlays-src/overlays
+      - name: Build dotagents.pyz and smoke-test it (flags, help, commands survive the zipapp)
+        run: bash tools/check.sh overlays-src pyz

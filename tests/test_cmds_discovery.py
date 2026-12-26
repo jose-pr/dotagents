@@ -3,10 +3,9 @@ built-in commands plus command modules from the bundled cmds dir, each installed
 overlay's `cmds/`, the per-scope cmds dirs (user + project), `$AGENTS_CMDS_PATH`,
 and `--cmdspath`.
 
-dotagents bundles two command modules, `findings` and `launch`. Since D85
-`link`/`sync` are the private-sync overlay's `link-project`/`sync-project`, so
-the baseline surface is the built-ins plus `findings` and `launch`, and an
-OVERLAY's cmds dir is what adds a private-sync command.
+dotagents bundles two command modules, `findings` and `launch`, so the baseline
+surface is the built-ins plus those. Linking and syncing a private store is the
+private-sync overlay's own `private-sync` command, never a dotagents one.
 
 Filesystem-only (tmp_path); no network. tests/conftest.py isolates every test
 (tmp home, no inherited scope vars, an absent system store); on top of that
@@ -100,9 +99,7 @@ def test_discover_includes_builtins_only(monkeypatch, tmp_path):
     # `findings path` stays nested: the one top-level `path` is the built-in.
     commands = cli._discover([])
     assert [c for c in commands if getattr(c, "_parsername_", None) == "path"] == [cli.PathCmd]
-    # D85: link/sync left the package. They are `link-project`/`sync-project`,
-    # shipped by the opt-in private-sync overlay together with their logic, so a
-    # plain dotagents (no overlay installed) offers no private-sync command.
+    # Linking and syncing a private store belongs to the opt-in private-sync overlay.
     for gone in ("link", "sync", "link-project", "sync-project"):
         assert gone not in names
     # A personal command module is discovered only when the user has dropped it
@@ -121,27 +118,11 @@ def test_discover_includes_builtins_only(monkeypatch, tmp_path):
 def test_bundled_cmds_dir_ships_findings_and_launch(monkeypatch, tmp_path):
     # The bundled cmds DIR is a discovery source and `init` lays its README
     # down as the user's drop-in point. The *.py it ships are `findings` and
-    # `launch` (link/sync left for the private-sync overlay, D85).
+    # `launch`.
     bundled = cli._bundled_cmds_dir()
     assert bundled is not None and bundled.is_dir()
     shipped = sorted(p.name for p in bundled.glob("*.py") if not p.name.startswith("_"))
     assert shipped == ["findings.py", "launch.py"]
-
-
-def test_overlay_supplies_link_project(monkeypatch, tmp_path):
-    # The acceptance shape of D85: an installed overlay's cmds/ is what makes
-    # `link-project` exist. (The real modules live on the overlays branch; this
-    # asserts the discovery seam they plug into, with a stand-in module.)
-    user_root = tmp_path / "user" / ".agents"
-    _write(
-        user_root / "overlays" / "private-sync" / "cmds" / "link_project.py",
-        TOY.replace('_parsername_ = "toy"', '_parsername_ = "link-project"'),
-    )
-    monkeypatch.setenv("AGENTS_HOME", str(user_root))
-    monkeypatch.delenv("AGENTS_CMDS_PATH", raising=False)
-    monkeypatch.chdir(tmp_path)
-
-    assert "link-project" in _names(cli._discover([]))
 
 
 def test_installed_overlay_cmds_are_discovered(monkeypatch, tmp_path):

@@ -41,7 +41,7 @@ them. Everything else is repo infrastructure.
 | --- | --- |
 | `src/dotagents/` | The installable `dotagents` CLI (`init`/`overlays`/`context`/`env`/`build-pyz`/`about`, plus the bundled `findings`/`launch`) — that is the whole shipped surface; commands beyond it come from overlays or your own `dotagents/cmds/` modules |
 | `src/dotagents/_overlay/` | The **base overlay**: the `AGENTS.md` block template `init` renders into the store (no `dotagents/` dir, no design log), the two bundled commands (`findings`, `launch`), and the hook scripts `init` deploys into an agent's config dir. Neutral — imposes no flows |
-| `tools/` | Repo tooling, not shipped: `audit.py` (CI structure check), `pyz_smoke.sh` (the `.pyz` smoke test) and `cloud-setup.sh`. Personal scanning tools are not here either — keep them as command modules in your own private `.agents/dotagents/cmds/` |
+| `tools/` | Repo tooling, not shipped: `check.sh` (everything CI checks besides the unit suite: `bash tools/check.sh <agent-overlays checkout> [check...]`), `audit.py` (the structure check), `pyz_smoke.sh` (the `.pyz` smoke test) and `cloud-setup.sh`. Personal scanning tools are not here either — keep them as command modules in your own private `.agents/dotagents/cmds/` |
 | `install.py` | Thin shim over `dotagents.cli.main()` for a source checkout; installs the checkout's dependencies into the virtual environment running it (`--bootstrap` to allow another interpreter) |
 
 The **example overlays** — `engineering` (the planning/execution/review workflow set,

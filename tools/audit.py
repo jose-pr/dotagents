@@ -61,8 +61,10 @@ REQUIRED = [
     "src/dotagents/_overlay/dotagents/hooks/pretooluse_codex_env.py",
     "src/dotagents/_overlay/dotagents/hooks/sessionstart_codex_context.py",
     "tools/audit.py",
+    "tools/check.sh",
     "tools/cloud-setup.sh",
     "tools/pyz_smoke.sh",
+    "tools/smoke_lib.sh",
 ]
 
 # Generic, structural forbidden patterns only (D84). No personal/machine markers

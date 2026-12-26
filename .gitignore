@@ -6,7 +6,7 @@
 !/.github/
 
 # Private agent config, never committed. No trailing slash on .agents:
-# `dotagents link-project` makes it a symlink, which git treats as a file, so a
+# `private-sync link` makes it a symlink, which git treats as a file, so a
 # directory-only `.agents/` would not match it.
 .agents
 *.local.*

@@ -18,6 +18,7 @@ Covered here:
 Run from repo root: ``python -m pytest tests/test_audit_leak.py``.
 """
 
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -72,12 +73,27 @@ def test_audit_is_not_a_dotagents_command():
     assert "audit" not in by_name
 
 
+def test_the_test_workflow_has_no_checks_of_its_own():
+    """Each step is one command, and every check of tools/check.sh is run by one: what CI checks
+    can be run without CI."""
+    import yaml
+
+    workflow = yaml.safe_load((REPO / ".github" / "workflows" / "test.yml").read_text(encoding="utf-8"))
+    runs = {step["run"].strip() for job in workflow["jobs"].values() for step in job["steps"] if "run" in step}
+    assert not [run for run in runs if "\n" in run]
+    checks = re.search(r'^ALL="([^"]+)"$', (REPO / "tools" / "check.sh").read_text(encoding="utf-8"), re.M)
+    assert runs == {
+        'python -m pip install -e ".[dev]"', "python -m pip install -e .", "python -m pytest tests -q -rs",
+        *("bash tools/check.sh overlays-src " + check for check in checks.group(1).split()),
+    }
+
+
 def test_no_personal_tooling_is_in_the_repo():
     """Personal tooling lives in the user's private `.agents/` (D84), not here:
     `tools/` is exactly the repo-tooling files, and the CLI package ships
     only its known modules."""
     assert sorted(p.name for p in (REPO / "tools").iterdir()) == [
-        "audit.py", "cloud-setup.sh", "pyz_smoke.sh", "vendor_coqui_aos.py",
+        "audit.py", "check.sh", "cloud-setup.sh", "pyz_smoke.sh", "smoke_lib.sh", "vendor_coqui_aos.py",
     ]
     cli_modules = sorted(p.name for p in (SRC / "dotagents" / "cli").glob("*.py"))
     assert cli_modules == [
