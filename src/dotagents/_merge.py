@@ -104,13 +104,25 @@ def find_block(
 
 
 def breaks_block(text: str) -> bool:
-    """Whether ``text`` cannot go inside a managed block: it holds a dotagents marker line, or a
-    code fence it never closes, which would hide the block's own end."""
+    """Whether ``text`` cannot go inside a managed block: it holds a dotagents marker line outside
+    fenced code, which would end or start a block where it stands."""
     text = text.replace("\r\n", "\n").replace("\r", "\n")  # as the file is read back
-    lines = _marker_lines(text, BEGIN_MARKER) + _marker_lines(text, END_MARKER)
-    lines += _marker_lines(text, CONTEXT_BEGIN_MARKER) + _marker_lines(text, CONTEXT_END_MARKER)
-    wrapped = "%s\n%s\n%s" % (BEGIN_MARKER, text, END_MARKER)
-    return bool(lines) or find_block(wrapped) != (0, len(wrapped))
+    markers = (BEGIN_MARKER, END_MARKER, CONTEXT_BEGIN_MARKER, CONTEXT_END_MARKER)
+    return any(_marker_lines(text, marker) for marker in markers)
+
+
+def open_fence(text: str) -> "str | None":
+    """The fence that closes the code block ``text`` opens and never closes, or ``None``: left
+    open inside a managed block, it would hide the block's own end."""
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    opening = None
+    for m in _FENCE_RE.finditer(text):
+        fence = m.group(1)
+        if opening is None:
+            opening = fence
+        elif fence[0] == opening[0] and len(fence) >= len(opening) and m.group(0).strip() == fence:
+            opening = None
+    return opening
 
 
 def _extract_block(

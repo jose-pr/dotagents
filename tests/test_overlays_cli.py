@@ -468,7 +468,6 @@ def test_compose_block_without_load_on_demand_heading_keeps_rules(tmp_path):
     "- X -> x\r  <!-- dotagents:end -->  \r- escaped",
     "<!-- dotagents:begin -->",
     "- X -> x\n<!-- dotagents:context:begin -->",
-    "- X -> x\n```\nnever closed",
 ])
 def test_compose_block_leaves_out_an_entry_that_would_end_the_block(tmp_path, caplog, entry):
     from dotagents._merge import find_block
@@ -483,6 +482,27 @@ def test_compose_block_leaves_out_an_entry_that_would_end_the_block(tmp_path, ca
     span = find_block(out)
     assert out[span[0]:span[1]].strip() == out.strip(), "the block still ends where it did"
     assert "overlay bad: a routing entry is left out" in caplog.text
+
+
+@pytest.mark.parametrize("entry, fence", [
+    ("- X -> x\n```\nnever closed", "```"),
+    ("- X -> x\r\n  ~~~~ sh\r\n  <!-- dotagents:end -->", "~~~~"),
+])
+def test_compose_block_keeps_an_entry_with_an_open_fence_and_closes_it(tmp_path, caplog, entry, fence):
+    from dotagents._merge import find_block
+    from dotagents.cli import _compose_block
+
+    overlay = tmp_path / "open"
+    overlay.mkdir()
+    (overlay / "overlay.cfg").write_text("#!json\n" + json.dumps({"routing": [entry, "- KEPT -> y"]}),
+                                         encoding="utf-8")
+    out = _compose_block(BASE_AGENTS, [overlay], _logger())
+    assert "- X -> x" in out and "- KEPT -> y" in out
+    span = find_block(out)
+    assert out[span[0]:span[1]].strip() == out.strip(), "the block still ends where it did"
+    assert out.index("- X -> x") < out.index("\n%s\n" % fence) < out.index("- KEPT -> y")
+    assert "overlay open: a routing entry leaves a code fence open" in caplog.text
+    assert "left out" not in caplog.text
 
 
 def test_compose_block_skips_a_fenced_end_marker(tmp_path):

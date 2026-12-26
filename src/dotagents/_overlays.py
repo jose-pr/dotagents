@@ -951,10 +951,11 @@ def _compose_block(base_text: str, overlays, logger) -> str:
     order: lower `priority` (default `DEFAULT_PRIORITY`, 500) sorts earlier, so a
     numerically higher-priority overlay lands *last* and wins on conflict -- the
     same convention `_context.py` uses. `name` is the tiebreaker, so the block is
-    deterministic regardless of discovery order. An entry that would end or hide
-    the block (`_merge.breaks_block`) is left out with an error. Returns `base_text` unchanged
+    deterministic regardless of discovery order. An entry holding a dotagents
+    marker line (`_merge.breaks_block`) is left out with an error; one that leaves a
+    code fence open is kept, its fence closed after it, with a warning. Returns `base_text` unchanged
     when nothing contributes. `overlays` are `Overlay` instances or overlay dirs."""
-    from dotagents._merge import END_MARKER, _marker_lines, breaks_block
+    from dotagents._merge import END_MARKER, _marker_lines, breaks_block, open_fence
 
     def block_end(text: str) -> int:
         # The managed block's end marker line (outside fences), as `_merge`
@@ -973,10 +974,14 @@ def _compose_block(base_text: str, overlays, logger) -> str:
             for text in texts:  # type: ignore[union-attr]
                 if breaks_block(text):
                     logger.error("overlay %s: a %s entry is left out of AGENTS.md: it holds a dotagents marker "
-                                 "line or an unclosed code fence, which would end the managed block early",
-                                 manifest["name"], kind)
-                else:
-                    into.append(text)
+                                 "line, which would end the managed block early", manifest["name"], kind)
+                    continue
+                fence = open_fence(text)
+                if fence is not None:
+                    logger.warning("overlay %s: a %s entry leaves a code fence open; it is closed after the "
+                                   "entry so the managed block still ends", manifest["name"], kind)
+                    text = "%s\n%s" % (text.rstrip("\r\n"), fence)
+                into.append(text)
 
     if not rules and not routing:
         return base_text

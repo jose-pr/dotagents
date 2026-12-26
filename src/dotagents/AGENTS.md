@@ -906,9 +906,12 @@ Marker lines (a marker counts only on a line of its own, outside fenced code):
 - `BEGIN_MARKER = "<!-- dotagents:begin -->"`, `END_MARKER = "<!-- dotagents:end -->"`,
   `CONTEXT_BEGIN_MARKER = "<!-- dotagents:context:begin -->"`,
   `CONTEXT_END_MARKER = "<!-- dotagents:context:end -->"`.
-- `breaks_block(text) -> bool` — `text` holds a dotagents marker line or an unclosed
-  code fence, so it would end or hide the managed block it is put in; composing leaves
-  such a `routing` or `rules` entry of an overlay out, with an error.
+- `breaks_block(text) -> bool` — `text` holds a dotagents marker line outside fenced
+  code, so it would end the managed block it is put in; composing leaves such a
+  `routing` or `rules` entry of an overlay out, with an error.
+- `open_fence(text) -> Optional[str]` — the fence that closes the code block `text`
+  leaves open, or `None`; composing keeps such an entry, adds that fence after it so
+  the block still ends, and logs a warning.
 - `find_block(text, begin_marker=BEGIN_MARKER, end_marker=END_MARKER) ->
   Optional[tuple[int, int]]` — the block's span, markers included. For any marker
   pair but the context one, marker lines inside a `dotagents:context` block are
