@@ -1,6 +1,6 @@
 {
   "repository": "https://github.com/Boriken-Dev/coqui-aos",
-  "commit": "2917349cff0b5c3e8f16ef9d96930a3b150c7282",
+  "commit": "ca3b6b26dfc38a359e9039d9254cd8f46c85b567",
   "path": "python/src/coqui_aos",
   "version": "0.0.0a0",
   "files": {
@@ -23,7 +23,7 @@
     "_knowledge.py": "sha256:a10729d771dc48f4764fa61ddffdb383be179910628c28326778bfc2ce1bab75",
     "_names.py": "sha256:baebde8555d32ad509a8df4a32f49a4e29dab3b42efe50b2d887c465555d9aec",
     "_project_context.py": "sha256:db846fb66fb6ddd0d918277a7227d6feb10d2834dab51cdd7b09e6392b22de2b",
-    "_requirements.py": "sha256:2bd541dbc370e7f891c79c687f8233c8939bbe3eacde8136e52953f5b8569f38",
+    "_requirements.py": "sha256:e09a19022fbcdb8b910877471e57a44b2c95da520492eeb77cb393bb0aa1135c",
     "_settings.py": "sha256:09add9988f476c100c981960ea76958712ba32076d5bfc407cda41ea798daa47",
     "_skills.py": "sha256:6da166cecd7d2098c7553495e2d7046d92476855ac01261855405c432e388535",
     "_source.py": "sha256:ea18454992c0009d27c2783abe0798d04dcd756b671f5c99073d126a3054608c",

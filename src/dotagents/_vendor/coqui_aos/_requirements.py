@@ -37,18 +37,21 @@ _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 _OPERATOR = re.compile(r"===|~=|==|!=|<=|>=|<|>")
 _VERSION = re.compile(r"[A-Za-z0-9._*+!-]+")
 _WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_.]*")
-_TEXT = re.compile(r"'[A-Za-z0-9_ .\"()<>=!~,+*-]*'|\"[A-Za-z0-9_ .'()<>=!~,+*-]*\"")
-_HASH = re.compile(r"--hash=sha256:[0-9A-Fa-f]{64}")
-_ENCODING = re.compile(r"coding[:=][ \t\r\f\v]*([A-Za-z0-9_.-]+)")
+# A marker's string holds any character but its own quotation mark, as pip's parser reads it.
+_TEXT = re.compile(r"'[^']*'|\"[^\"]*\"")
+_HASH = re.compile(r"[A-Za-z0-9]+:.+")
+_LOCK_HASH = re.compile(r"sha256:[0-9A-Fa-f]{64}")
+# The only form of variable pip expands.
+_VARIABLE = re.compile(r"\$\{[A-Z0-9_]+\}")
 
 
 class Requirement(NamedTuple):
     """One requirement: its name normalized as PEP 503 does, its version clauses as ``(operator,
-    version)``, and how many SHA-256 hashes it carries."""
+    version)``, and its hashes as ``algorithm:digest``."""
 
     name: str
     clauses: "List[Tuple[str, str]]"
-    hashes: int
+    hashes: "List[str]"
 
     @property
     def version(self) -> "Optional[str]":
@@ -62,18 +65,16 @@ class Refusal(Exception):
     """Why a line is no requirement, in words that hold none of its text."""
 
 
-def _encoding(line: str) -> "Optional[str]":
-    found = _ENCODING.search(line) if line.startswith("#") else None
-    return found.group(1) if found else None
-
-
 def requirement_lines(text: str) -> "Iterator[Tuple[int, str]]":
     """Each line pip acts on, with the number of the line it starts on.
 
     A line ends at every boundary ``str.splitlines`` knows. One that ends in a backslash continues in
     the next, unless it is only a comment. A comment starts at a ``#`` that opens the line or follows
-    white space. What is left is trimmed, and a line with nothing left is dropped.
+    white space. What is left is trimmed, and a line with nothing left is dropped. A byte-order mark
+    that opens the text is dropped first, as pip drops it.
     """
+    if text.startswith("\ufeff"):
+        text = text[1:]
     held: "List[str]" = []
     first = 0
     for number, line in enumerate(text.splitlines(), 1):
@@ -126,9 +127,12 @@ def _blank(line: str, at: int) -> int:
 
 
 def _extras(line: str, at: int) -> "Optional[int]":
-    """Where the bracketed extras whose ``[`` is at ``at`` end, or ``None``."""
+    """Where the bracketed extras whose ``[`` is at ``at`` end, or ``None``. ``[]`` is no extra."""
+    at = _blank(line, at + 1)
+    if line[at : at + 1] == "]":
+        return at + 1
     while True:
-        end = _name(line, _blank(line, at + 1))
+        end = _name(line, at)
         if end is None:
             return None
         at = _blank(line, end)
@@ -136,6 +140,7 @@ def _extras(line: str, at: int) -> "Optional[int]":
             return at + 1
         if line[at : at + 1] != ",":
             return None
+        at = _blank(line, at + 1)
 
 
 def _clauses(text: str) -> "Optional[List[Tuple[str, str]]]":
@@ -154,6 +159,34 @@ def _clauses(text: str) -> "Optional[List[Tuple[str, str]]]":
         if text[at] != ",":
             return None
         at += 1
+    return found
+
+
+def _versions(text: str) -> "Optional[List[Tuple[str, str]]]":
+    """The version clauses ``text`` is, bare or in parentheses as PEP 508 allows, or ``None``."""
+    if not text.startswith("("):
+        return _clauses(text)
+    if not text.endswith(")"):
+        return None
+    return _clauses(text[1:-1].strip(_BLANKS))
+
+
+def _hashes(options: "List[str]") -> "List[str]":
+    """The ``algorithm:digest`` of each ``--hash`` option, written with ``=`` or a space."""
+    found: "List[str]" = []
+    value = False
+    for option in options:
+        if value:
+            found.append(option)
+            value = False
+        elif option == "--hash":
+            value = True
+        elif option.startswith("--hash="):
+            found.append(option[len("--hash=") :])
+        else:
+            raise Refusal("an option other than --hash")
+    if value or not all(_HASH.fullmatch(digest) for digest in found):
+        raise Refusal("a hash that is not an algorithm and a digest")
     return found
 
 
@@ -206,17 +239,14 @@ def parse_requirement(line: str) -> Requirement:
     text, options = split_options(line)
     if not text:
         raise Refusal("an option, and only requirements are read")
-    if "://" in text or "@" in text:
-        raise Refusal("a direct URL")
-    for option in options:
-        if option != "--hash" and not option.startswith("--hash="):
-            raise Refusal("an option other than --hash")
-        if not _HASH.fullmatch(option):
-            raise Refusal("a hash that is not sha256: and 64 hexadecimal digits")
-    if "$" in text:
-        raise Refusal("a variable, which pip would expand")
     wanted, semicolon, marker = text.partition(";")
     wanted = wanted.rstrip(_BLANKS)
+    # A marker's quoted string may hold ``@`` or ``://``; before the marker they make a URL.
+    if "://" in wanted or "@" in wanted:
+        raise Refusal("a direct URL")
+    hashes = _hashes(options)
+    if _VARIABLE.search(line):
+        raise Refusal("a variable, which pip would expand")
     if "/" in wanted or "\\" in wanted or wanted.startswith("."):
         raise Refusal("a path")
     end = _name(wanted, 0)
@@ -224,12 +254,12 @@ def parse_requirement(line: str) -> Requirement:
     if end is not None and wanted[after : after + 1] == "[":
         closed = _extras(wanted, after)
         after = _blank(wanted, closed) if closed is not None else after
-    clauses = _clauses(wanted[after:]) if end is not None else None
+    clauses = _versions(wanted[after:]) if end is not None else None
     if end is None or clauses is None or (semicolon and not _is_marker(marker)):
         raise Refusal("not a name with its extras, versions and marker")
     if (wanted if clauses else wanted[:end]).lower().endswith(_ARCHIVES):
         raise Refusal("the name of an archive, which pip would install as a file")
-    return Requirement(re.sub(r"[-_.]+", "-", wanted[:end]).lower(), clauses, len(options))
+    return Requirement(re.sub(r"[-_.]+", "-", wanted[:end]).lower(), clauses, hashes)
 
 
 def pinned_versions(text: str) -> "Iterator[Tuple[str, str]]":
@@ -246,12 +276,12 @@ def pinned_versions(text: str) -> "Iterator[Tuple[str, str]]":
 
 def check_requirements(text: str, locked: bool) -> None:
     """Refuse a requirements file before pip reads it, unless every line is a requirement
-    (``name[extras] versions ; marker``, with ``--hash=sha256:`` options) or a comment.
+    (``name[extras] versions ; marker``, with ``--hash`` options) or a comment.
 
     pip would otherwise follow ``-r`` and ``-c``, change the index, expand a variable or install a
     URL, a path or an archive. In a ``locked`` file each requirement also has exactly one version
-    clause, an ``==``, and at least one hash. A comment in the first two lines that declares an
-    encoding other than UTF-8 is refused too, since pip would then read other lines than these.
+    clause, an ``==``, and at least one hash, and every hash is ``sha256:`` and 64 hexadecimal
+    digits.
 
     Raises ``invalid-requirements`` on the first line refused, with the reason as its subject and the
     line's number; the line's text, which may hold a credential, is never quoted.
@@ -260,10 +290,6 @@ def check_requirements(text: str, locked: bool) -> None:
     def refused(why: str, number: int) -> Error:
         return Error(Class.INVALID_REQUIREMENTS, why).on_line(number)
 
-    for number, line in enumerate(text.split("\n", 2)[:2], 1):
-        encoding = _encoding(line)
-        if encoding is not None and encoding.lower() not in ("utf-8", "utf8"):
-            raise refused("a comment that declares an encoding other than UTF-8", number)
     for number, line in requirement_lines(text):
         try:
             found = parse_requirement(line)
@@ -273,3 +299,5 @@ def check_requirements(text: str, locked: bool) -> None:
             raise refused("a requirement not pinned with ==", number)
         if locked and not found.hashes:
             raise refused("a requirement without a hash", number)
+        if locked and not all(_LOCK_HASH.fullmatch(digest) for digest in found.hashes):
+            raise refused("a hash that is not sha256: and 64 hexadecimal digits", number)
