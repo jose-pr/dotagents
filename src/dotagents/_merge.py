@@ -103,6 +103,16 @@ def find_block(
     return begins[0].start(), ends[0].end()
 
 
+def breaks_block(text: str) -> bool:
+    """Whether ``text`` cannot go inside a managed block: it holds a dotagents marker line, or a
+    code fence it never closes, which would hide the block's own end."""
+    text = text.replace("\r\n", "\n").replace("\r", "\n")  # as the file is read back
+    lines = _marker_lines(text, BEGIN_MARKER) + _marker_lines(text, END_MARKER)
+    lines += _marker_lines(text, CONTEXT_BEGIN_MARKER) + _marker_lines(text, CONTEXT_END_MARKER)
+    wrapped = "%s\n%s\n%s" % (BEGIN_MARKER, text, END_MARKER)
+    return bool(lines) or find_block(wrapped) != (0, len(wrapped))
+
+
 def _extract_block(
     text: str, begin_marker: str = BEGIN_MARKER, end_marker: str = END_MARKER
 ) -> str:

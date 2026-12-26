@@ -951,9 +951,10 @@ def _compose_block(base_text: str, overlays, logger) -> str:
     order: lower `priority` (default `DEFAULT_PRIORITY`, 500) sorts earlier, so a
     numerically higher-priority overlay lands *last* and wins on conflict -- the
     same convention `_context.py` uses. `name` is the tiebreaker, so the block is
-    deterministic regardless of discovery order. Returns `base_text` unchanged
+    deterministic regardless of discovery order. An entry that would end or hide
+    the block (`_merge.breaks_block`) is left out with an error. Returns `base_text` unchanged
     when nothing contributes. `overlays` are `Overlay` instances or overlay dirs."""
-    from dotagents._merge import END_MARKER, _marker_lines
+    from dotagents._merge import END_MARKER, _marker_lines, breaks_block
 
     def block_end(text: str) -> int:
         # The managed block's end marker line (outside fences), as `_merge`
@@ -968,8 +969,14 @@ def _compose_block(base_text: str, overlays, logger) -> str:
         blocks, warnings = overlay.rule_blocks(overlay.rules())
         for warning in warnings:
             logger.warning("overlay %s: %s", manifest["name"], warning)
-        rules.extend(blocks)
-        routing.extend(manifest["routing"])  # type: ignore[arg-type]
+        for kind, into, texts in (("rules", rules, blocks), ("routing", routing, manifest["routing"])):
+            for text in texts:  # type: ignore[union-attr]
+                if breaks_block(text):
+                    logger.error("overlay %s: a %s entry is left out of AGENTS.md: it holds a dotagents marker "
+                                 "line or an unclosed code fence, which would end the managed block early",
+                                 manifest["name"], kind)
+                else:
+                    into.append(text)
 
     if not rules and not routing:
         return base_text

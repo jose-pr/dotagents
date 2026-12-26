@@ -124,6 +124,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `dotagents init -g --agents antigravity` takes the block an old dotagents left in `~/.gemini/config/AGENTS.md`
   out of it and keeps the rest of the file. Antigravity reads that file, so the old rules hid the current ones;
   `dotagents context` also knows now that Antigravity loads it.
+- An overlay's `routing` or `rules` entry that holds one of dotagents' own marker lines, or a code fence it never
+  closes, is left out of `AGENTS.md` with an error. It ended the managed block early, so what followed was
+  taken for your own text and stayed after the overlay was removed.
 - `build-pyz` works on Python before 3.13: `ruamel.yaml` is vendored at 0.19.1, the first release that needs
   no compiled package.
 
