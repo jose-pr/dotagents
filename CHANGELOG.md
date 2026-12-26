@@ -48,6 +48,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `dotagents mcp` serves `kb_list` and `kb_read`: what the active overlays have to read (`kb/`, `flows/`,
+  `references/`, their rules and context), listed and by path, as the overlay specification defines the two tools.
 - `AGENTS_HOST=dotagents` is stamped with the rest of the identity (`AGENTS_HARNESS`, `AGENTS_VENDOR`, `AGENT`, `AGENTS_MODEL`),
   which together with `AGENTS_PROJECT_ROOT` are the AOS session variables dotagents can source. A value already set is kept,
   even for an explicit agent, so a host that runs dotagents inside its session (Canoa) keeps naming itself.

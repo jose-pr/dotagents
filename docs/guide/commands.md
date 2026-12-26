@@ -76,6 +76,17 @@ The same server forwards the tools of the MCP servers that active overlays decla
 `dotagents.`. Calling `dotagents.mcp.refresh` re-reads those declarations without a
 restart and sends `notifications/tools/list_changed`.
 
+Two tools give an agent what the active overlays have to read, so one that cannot open their
+files, or does not know their paths, still can:
+
+| Tool | Arguments | Answer |
+|---|---|---|
+| `kb_list` | `overlay` | Each overlay's files under `kb/`, `flows/`, `references/`, `rules/` and `context/`, its `CONTEXT.md` and what its manifest names as rules or context, with their size. |
+| `kb_read` | `path`, `from`, `to`, `overlay`, `context` | The file's text, or lines `from` to `to` of it. `overlay` is needed when two overlays have the path. |
+
+Only an overlay's knowledge is served: no manifest, script, `.env` file, link or hidden file. The
+text is the overlay author's, and the tools say so.
+
 - One tool per leaf command, named with dots: `dotagents.findings.add`,
   `dotagents.overlays.list`, and for an overlay's commands `dotagents.<command>`.
 - A tool's input schema is generated from the command's fields; its result is what

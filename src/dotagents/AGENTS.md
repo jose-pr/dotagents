@@ -371,12 +371,12 @@ returns the exit code.
   kept equal to `pyproject.toml`; `--extras` vendors each requirement at its floor
   and refuses a name not in it.
 
-## `dotagents._mcp_gateway`, `dotagents._mcp_gateway_config`, `dotagents._mcp_gateway_clients`
+## `dotagents._mcp_gateway`, `dotagents._mcp_gateway_config`, `dotagents._mcp_gateway_clients`, `dotagents._mcp_knowledge`
 
-- `_mcp_gateway.Gateway(notify, load_specs, name_prefix=None)` — the
+- `_mcp_gateway.Gateway(notify, load_specs, name_prefix=None, scope=None)` — the
   `duho.mcp.ToolProvider` the root's `_mcp_tools_` (`cli._mcp_tools`) builds:
-  `list_tools()` (`dotagents.mcp.refresh` and the forwarded tools; servers start on
-  the first call), `call_tool(name, arguments)` (`None` for a name it does not
+  `list_tools()` (`dotagents.mcp.refresh`, with a `scope` `kb_list` and `kb_read`, and
+  the forwarded tools; servers start on the first call), `call_tool(name, arguments)` (`None` for a name it does not
   forward), `close()` (every connection). `load_specs()` runs in the
   constructor, so a `GatewayConfigError` ends `duho.mcp.serve` with status 2 before
   the first request. duho's server answers everything else (`-32602` for an unknown
@@ -386,6 +386,10 @@ returns the exit code.
   the first invalid one, or on a `[[mcp.skills]]` entry without
   `skills/<name>/SKILL.md`. `BASE_ENV` names the gateway's own variables a stdio
   server gets.
+- `_mcp_knowledge` — the knowledge of a scope's active overlays over `coqui_aos`:
+  `NAMES`, `tools() -> list[dict]`, `overlays_of(scope) -> list` (composition order; one
+  that cannot be read is left out with a warning), `call(scope, name, arguments) -> dict`
+  (the MCP result). Files are read on every call; `kb_search` is not served.
 - `_mcp_gateway_clients` — the stdio and Streamable HTTP clients; private. A
   stdio server's text `env` values are substituted against what it receives (the
   session's environment above, its granted `env_passthrough` and any secret an
@@ -751,6 +755,8 @@ API:
 
 ## `dotagents._context`
 
+- `template_facts(overlay, scope, project_root, machine=True) -> coqui_aos.TemplateFacts`
+  — what an overlay's text may read by name; without `machine`, its name and scope only.
 - `assemble_context(agent, scope, *, inline=False, expand_vars=True) -> str` — the
   context markdown, or `""` when nothing is left after subtracting
   `agent.loaded_paths(project_root)`. Sources in order: contract-A `AGENTS.md`

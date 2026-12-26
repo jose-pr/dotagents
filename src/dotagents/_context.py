@@ -52,6 +52,27 @@ def _expand_placeholders(
 _ESCAPED_BRACE = "\ue000{"
 
 
+def template_facts(overlay: "_overlays.Overlay", scope: _scope.Scope, project_root: "Optional[Path]",
+                   machine: bool = True) -> "coqui_aos.TemplateFacts":
+    """What a text of ``overlay`` may read by name: its root, state directory, name, the scope it is
+    installed in, the project and the options the store configures. Without ``machine``, only the
+    name and the scope."""
+    try:
+        scope_label: "Optional[str]" = scope.store_level(overlay.path.parent.parent)
+    except ValueError:
+        scope_label = None
+    state = _activate.state_dir(overlay) if machine else None
+    store = overlay.store if overlay.store is not None else overlay.path.parent.parent
+    return coqui_aos.TemplateFacts(
+        root=os.path.abspath(str(overlay.path)) if machine else None,
+        state=str(state) if state is not None else None,
+        name=overlay.normalized_name,
+        scope=scope_label,
+        project=str(project_root) if machine and project_root is not None else None,
+        options=_policy.for_store(store).options(overlay.name) if machine else {},
+    )
+
+
 def _overlay_values(overlay: "_overlays.Overlay", scope: _scope.Scope, project_root: Path,
                     machine: bool) -> "dict[str, str]":
     """The names a context file of ``overlay`` may read as ``${NAME}``
@@ -62,20 +83,7 @@ def _overlay_values(overlay: "_overlays.Overlay", scope: _scope.Scope, project_r
     ``machine=False`` (text that may be written to a file) leaves what is a
     machine path or the user's own, the root, state, project and option values,
     as written, like ``$<NAME>_OVERLAY_ROOT`` stays."""
-    try:
-        scope_label: "Optional[str]" = scope.store_level(overlay.path.parent.parent)
-    except ValueError:
-        scope_label = None
-    state = _activate.state_dir(overlay) if machine else None
-    store = overlay.store if overlay.store is not None else overlay.path.parent.parent
-    facts = coqui_aos.TemplateFacts(
-        root=os.path.abspath(str(overlay.path)) if machine else None,
-        state=str(state) if state is not None else None,
-        name=overlay.normalized_name,
-        scope=scope_label,
-        project=str(project_root) if machine else None,
-        options=_policy.for_store(store).options(overlay.name) if machine else {},
-    )
+    facts = template_facts(overlay, scope, project_root, machine)
     try:
         values = coqui_aos.template_values(overlay.document(), facts)
     except coqui_aos.Error as exc:

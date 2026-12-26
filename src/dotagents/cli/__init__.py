@@ -87,11 +87,11 @@ CMDS_PATH_ENV = "AGENTS_CMDS_PATH"
 
 
 def _mcp_tools(notify, name_prefix=None):
-    """The overlay MCP gateway (a `duho.mcp.ToolProvider`) for the current scope."""
+    """The overlays' knowledge tools and MCP gateway (a `duho.mcp.ToolProvider`) for the current scope."""
     from dotagents._mcp_gateway import Gateway, discover
 
     scope = _discovery_scope([])
-    return Gateway(notify, lambda: discover(scope), name_prefix)
+    return Gateway(notify, lambda: discover(scope), name_prefix, scope)
 
 
 class Dotagents(LoggingArgs, Cli):

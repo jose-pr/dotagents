@@ -1,9 +1,11 @@
-"""Forward the tools of overlay-declared MCP servers through duho's MCP server."""
+"""Serve the active overlays' knowledge, and forward the tools of the MCP servers they declare, through
+duho's MCP server."""
 
 from __future__ import annotations
 
 import logging
 
+from dotagents import _mcp_knowledge
 from dotagents._mcp_gateway_clients import (
     _HTTPClient,
     _StdioClient,
@@ -29,13 +31,15 @@ def _text_result(text, is_error=False):
 
 
 class Gateway:
-    """A `duho.mcp.ToolProvider` over the servers `load_specs()` declares.
+    """A `duho.mcp.ToolProvider` over the servers `load_specs()` declares and, with a `scope`, the
+    knowledge of its active overlays (`kb_list`, `kb_read`).
 
     Servers start on the first `list_tools`; one that fails to start, or a tool
     whose name is already taken, is left out with a warning.
     """
 
-    def __init__(self, notify, load_specs, name_prefix=None):
+    def __init__(self, notify, load_specs, name_prefix=None, scope=None):
+        self._scope = scope
         self._notify = notify
         self._load_specs = load_specs
         self._name_prefix = name_prefix
@@ -67,7 +71,7 @@ class Gateway:
                 continue
             for tool, remote_name in candidates:
                 name = tool["name"]
-                if name == _REFRESH_TOOL or name in self._tool_map:
+                if name == _REFRESH_TOOL or name in _mcp_knowledge.NAMES or name in self._tool_map:
                     _LOG.warning("MCP server %s.%s has a colliding tool name", spec.overlay, spec.name)
                     continue
                 self._tool_map[name] = (client, remote_name)
@@ -77,11 +81,14 @@ class Gateway:
     def list_tools(self):
         if not self._connected:
             self._connect()
-        return [_REFRESH_SPEC] + self._tools
+        knowledge = _mcp_knowledge.tools() if self._scope is not None else []
+        return [_REFRESH_SPEC] + knowledge + self._tools
 
     def call_tool(self, name, arguments):
         if name == _REFRESH_TOOL:
             return self._refresh()
+        if self._scope is not None and name in _mcp_knowledge.NAMES:
+            return _mcp_knowledge.call(self._scope, name, arguments)
         target = self._tool_map.get(name)
         if target is None:
             return None

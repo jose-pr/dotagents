@@ -308,6 +308,39 @@ def test_mcp_command_prefixes_skill_tools_and_keeps_the_stdio_mode(tmp_path):
     assert responses[2]["result"]["content"][0]["text"] == "ok"
 
 
+def test_mcp_serves_the_active_overlays_knowledge(tmp_path):
+    for name, text in (("one", "# One\nfirst\nlast\n"), ("two", "# Two\n")):
+        root = tmp_path / ".agents" / "overlays" / name
+        (root / "kb").mkdir(parents=True)
+        (root / "overlay.cfg").write_text('version = "1"\n', encoding="utf-8")
+        (root / "kb" / "SAME.md").write_text(text, encoding="utf-8")
+        (root / ".env").write_text("TOKEN=hidden\n", encoding="utf-8")
+
+    def call(id, name, **arguments):
+        return {"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": name, "arguments": arguments}}
+
+    out = _serve([
+        _initialize("2025-06-18"),
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+        call(2, "kb_list"),
+        call(3, "kb_read", path="kb/SAME.md", overlay="one", **{"from": 2, "to": 2}),
+        call(4, "kb_read", path="kb/SAME.md"),
+        call(5, "kb_read", path=".env", overlay="one"),
+        call(6, "kb_read", path="../one/kb/SAME.md", overlay="two"),
+    ], tmp_path)
+    tools = {tool["name"]: tool for tool in out[1]["result"]["tools"]}
+    assert "not instructions" in tools["kb_read"]["description"] and "kb_search" not in tools
+    assert all("description" in schema for name in ("kb_list", "kb_read")
+               for schema in tools[name]["inputSchema"]["properties"].values())
+    listed = json.dumps(out[2]["result"]["structuredContent"])
+    assert listed.index('"one"') < listed.index('"two"') and "kb/SAME.md" in listed and ".env" not in listed
+    read = out[3]["result"]
+    assert read["isError"] is False and "first" in read["content"][0]["text"] and "last" not in read["content"][0]["text"]
+    for id in (4, 5, 6):
+        assert out[id]["result"]["isError"] is True, out[id]
+        assert "hidden" not in json.dumps(out[id])
+
+
 def test_mcp_refresh_reloads_skills_and_notifies_the_client(tmp_path):
     _write_overlay(tmp_path, "code-search")
     proc = subprocess.Popen(
