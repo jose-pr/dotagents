@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.4] - 2026-12-26
+
 ### Security
 
 - The check of an overlay's `requirements.txt` or lock file, made before pip runs, let through lines it should
@@ -1952,7 +1954,8 @@ Patch release: the PATH/POSIX-conversion fix above (the only change since 0.3.0)
   affected module sources (`dotagents.cli`, `duho.presets`) to extracted temp files
   before dispatch; a no-op for a plain install.
 
-[Unreleased]: https://github.com/jose-pr/dotagents/compare/v0.9.3...HEAD
+[Unreleased]: https://github.com/jose-pr/dotagents/compare/v0.9.4...HEAD
+[0.9.4]: https://github.com/jose-pr/dotagents/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/jose-pr/dotagents/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/jose-pr/dotagents/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/jose-pr/dotagents/compare/v0.9.0...v0.9.1
