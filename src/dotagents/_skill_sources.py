@@ -26,7 +26,7 @@ import unicodedata
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
-from dotagents import _aos, _skills
+from dotagents import _aos, _run, _skills
 from dotagents._fs import write_text_lf
 from dotagents._vendor import coqui_aos
 from dotagents._vendor.coqui_aos import (
@@ -296,40 +296,38 @@ class GitFetcher(object):
 
     def _run(self, args: "Sequence[str]", cwd: Path, *, data: "Optional[bytes]" = None,
              watch: bool = False) -> "subprocess.CompletedProcess":
+        """One Git command, ended with everything it started when it runs past the timeout or, with ``watch``,
+        when ``cwd`` holds more than the bound. Git leaves the writing to processes of its own (`index-pack`, a
+        remote helper): one left behind would keep writing into a directory its caller removes."""
         try:
-            proc = subprocess.Popen(
+            proc, job = _run.start_contained(
                 self.arguments(args), cwd=str(cwd), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE, env=self.environment(),
             )
         except OSError as exc:
             raise Error(Class.IO, "git: %s" % type(exc).__name__) from None
-        if not watch:
-            try:
-                out, err = proc.communicate(data, timeout=self.timeout)
-            except subprocess.SubprocessError:
-                proc.kill()
-                proc.communicate()
-                raise Error(Class.IO, "git timed out") from None
-            return subprocess.CompletedProcess(proc.args, proc.returncode, out, err)
-        # A fetch is watched: what it has written is counted, and it ends when that passes the bound.
-        import threading
-
-        chunks: "List[bytes]" = []
-        drain = threading.Thread(target=lambda: chunks.append(proc.stderr.read()), daemon=True)  # type: ignore[union-attr]
-        drain.start()
         deadline = time.monotonic() + self.timeout
-        while proc.poll() is None:
-            if _dir_bytes(cwd) > self.max_fetch_bytes:
-                proc.kill()
-                proc.wait()
-                raise Error(Class.TOO_LARGE, "the fetch is larger than %d bytes" % self.max_fetch_bytes)
-            if time.monotonic() > deadline:
-                proc.kill()
-                proc.wait()
-                raise Error(Class.IO, "git timed out")
-            time.sleep(0.05)
-        drain.join(5)
-        return subprocess.CompletedProcess(proc.args, proc.returncode, b"", b"".join(chunks))
+        finished = False
+        try:
+            while True:
+                try:
+                    out, err = proc.communicate(data, timeout=0.05 if watch else self.timeout)
+                except subprocess.TimeoutExpired:
+                    if not watch or time.monotonic() > deadline:
+                        raise Error(Class.IO, "git timed out") from None
+                    if _dir_bytes(cwd) > self.max_fetch_bytes:
+                        raise Error(Class.TOO_LARGE,
+                                    "the fetch is larger than %d bytes" % self.max_fetch_bytes) from None
+                    continue
+                finished = True
+                return subprocess.CompletedProcess(proc.args, proc.returncode, out, err)
+        finally:
+            _run.end_contained(proc, job)
+            if not finished:
+                try:
+                    proc.communicate(timeout=10)  # the pipes close once every process holding them has exited
+                except (subprocess.TimeoutExpired, OSError, ValueError):
+                    pass
 
     def fetch(self, source: Source) -> "List[Tuple[str, bytes]]":
         """The relative paths and bytes of the directory ``source`` names, at its ref. Raises ``Error``."""

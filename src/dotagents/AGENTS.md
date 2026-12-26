@@ -301,7 +301,9 @@ business.
   `interpreter_command(name, *, python, base_path) -> list[str]`, `can_run(name) -> bool`.
   `version_of(name, command) -> Optional[str]` (python, node).
   `run_step(argv, *, cwd, env, timeout, capture=False, max_output=1 MiB) ->
-  (status, stdout)`. `pycache_prefix(user_store) -> str` — where Python run for an
+  (status, stdout)`. `start_contained(argv, **popen_options) -> (Popen, job)` starts a
+  process that way for a caller that waits on it itself; `end_contained(process, job)` ends it and
+  everything it started. `pycache_prefix(user_store) -> str` — where Python run for an
   overlay keeps bytecode (`<user store>/.cache/pycache`), never inside an overlay.
   `which_in(name, path) -> Optional[str]` finds a program on the absolute directories of `path`,
   never the current directory (Windows searches it first with `shutil.which`); `interpreter_command(...,

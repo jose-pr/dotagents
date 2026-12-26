@@ -95,6 +95,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   A refusal is a `coqui_aos.Error` with a class; `dotagents._aos` keeps what is dotagents' own
   (applying one overlay for this machine, its secrets and the package environments overlays share).
 
+### Fixed
+
+- A skill fetch stopped at its size bound or timeout ends every process Git started, not only Git's own.
+  On Windows one still writing made removing the scratch directory fail with `FileNotFoundError`
+  instead of reporting that the fetch is too large.
+
 ## [0.9.3] - 2026-11-11
 
 ### Changed

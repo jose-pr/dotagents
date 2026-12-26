@@ -8,6 +8,8 @@ import json
 import logging
 import os
 import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -556,6 +558,42 @@ def test_a_fetch_past_the_byte_bound_is_ended(tmp_path, remote):
     assert _skill_sources.MAX_FETCH_BYTES == 256 * 1024 * 1024
     assert (_skill_sources.SKILL_LIMITS.tree_files, _skill_sources.SKILL_LIMITS.tree_bytes,
             _skill_sources.SKILL_LIMITS.file_bytes) == (1024, 16 * 1024 * 1024, 16 * 1024 * 1024)
+
+
+#: Stands for a `git` whose helper process does the writing: `fetch` starts one that keeps a file open
+#: and makes others for up to 10 s, and waits for it. The helper beats into HEARTBEAT, outside the scratch.
+_GIT_WITH_A_HELPER = """
+import subprocess, sys
+heartbeat, args = sys.argv[1], sys.argv[2:]
+if args[0] == "fetch":
+    helper = subprocess.Popen([sys.executable, "-c", '''
+import sys, time
+with open("pack", "wb") as held:
+    for n in range(1, 1000):
+        held.write(bytes(65536)); held.flush()
+        open("tmp_%d" % n, "wb").close()
+        with open(sys.argv[1], "wb") as beat: beat.write(str(n).encode())
+        time.sleep(0.01)
+''', heartbeat])
+    helper.wait()
+"""
+
+
+def test_ending_a_fetch_ends_the_processes_git_started(tmp_path):
+    script, heartbeat = tmp_path / "git.py", tmp_path / "heartbeat"
+    script.write_text(_GIT_WITH_A_HELPER, encoding="utf-8")
+
+    class Fetcher(_skill_sources.GitFetcher):
+        def arguments(self, args):
+            return [sys.executable, str(script), str(heartbeat), *args]
+
+    with pytest.raises(coqui_aos.Error) as caught:
+        Fetcher(tmp_path / "fs", max_fetch_bytes=1024 * 1024).fetch(coqui_aos.Source.parse(HOST + "#skills/review"))
+    assert caught.value.class_ is coqui_aos.Class.TOO_LARGE
+    assert not list((tmp_path / "fs").glob("skill-*")), "the scratch directory is removed"
+    last = heartbeat.read_bytes()
+    time.sleep(0.3)
+    assert last and heartbeat.read_bytes() == last, "the helper is still writing"
 
 
 def test_names_equal_once_unicode_case_folded_refuse_the_skill_and_not_the_command(world, remote, fetches):

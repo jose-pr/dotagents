@@ -190,15 +190,9 @@ class _Job(object):
         self.handle = None
 
 
-def run_step(argv: "list[str]", *, cwd: str, env: "dict[str, str]", timeout: int,
-             capture: bool = False, max_output: int = 1024 * 1024) -> "tuple[int, bytes]":
-    """Run one step to completion: ``(exit status, stdout)``, stdout only
-    when ``capture`` (bounded by ``max_output``; more is a failure, exit 1).
-    ``timeout`` seconds, ``0`` for none; a step stopped at it exits
-    :data:`TIMED_OUT`. Every process it started ends with it."""
-    options: "dict" = {"cwd": cwd, "env": env}
-    if capture:
-        options["stdout"] = subprocess.PIPE
+def start_contained(argv: "list[str]", **options) -> "tuple[subprocess.Popen, Optional[_Job]]":
+    """``subprocess.Popen(argv, **options)`` in a process group (POSIX) or job object (Windows) of
+    its own, for :func:`end_contained`. The job is None on POSIX, and where one cannot be made."""
     job = None
     if os.name == "nt":
         try:
@@ -208,15 +202,33 @@ def run_step(argv: "list[str]", *, cwd: str, env: "dict[str, str]", timeout: int
         options["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | (_CREATE_SUSPENDED if job else 0)
     else:
         options["start_new_session"] = True
-    process = subprocess.Popen(argv, **options)
+    try:
+        process = subprocess.Popen(argv, **options)
+    except BaseException:
+        if job is not None:
+            job.close()
+        raise
     if job is not None and not job.add(process):
         job.close()
         job = None
+    return process, job
+
+
+def run_step(argv: "list[str]", *, cwd: str, env: "dict[str, str]", timeout: int,
+             capture: bool = False, max_output: int = 1024 * 1024) -> "tuple[int, bytes]":
+    """Run one step to completion: ``(exit status, stdout)``, stdout only
+    when ``capture`` (bounded by ``max_output``; more is a failure, exit 1).
+    ``timeout`` seconds, ``0`` for none; a step stopped at it exits
+    :data:`TIMED_OUT`. Every process it started ends with it."""
+    options: "dict" = {"cwd": cwd, "env": env}
+    if capture:
+        options["stdout"] = subprocess.PIPE
+    process, job = start_contained(argv, **options)
     try:
         try:
             out, _err = process.communicate(timeout=timeout or None)
         except subprocess.TimeoutExpired:
-            _end(process, job)
+            end_contained(process, job)
             process.communicate()
             return TIMED_OUT, b""
         status = process.returncode
@@ -224,7 +236,7 @@ def run_step(argv: "list[str]", *, cwd: str, env: "dict[str, str]", timeout: int
             return 1, b""
         return status, out or b""
     finally:
-        _end(process, job)
+        end_contained(process, job)
 
 
 def run_hook(argv: "list[str]", *, cwd: str, env: "dict[str, str]", timeout: int, stdin: bytes,
@@ -319,8 +331,9 @@ def run_hook(argv: "list[str]", *, cwd: str, env: "dict[str, str]", timeout: int
     return result
 
 
-def _end(process: subprocess.Popen, job: "Optional[_Job]") -> None:
-    """End ``process`` and everything it started."""
+def end_contained(process: subprocess.Popen, job: "Optional[_Job]") -> None:
+    """End ``process`` and everything it started (:func:`start_contained`). They have been killed, but
+    may not have exited, when this returns: a pipe they hold reads to its end once they have."""
     if job is not None:
         job.close()
     elif os.name != "nt":
