@@ -32,17 +32,17 @@ classifiers = [
     "Topic :: Software Development :: Libraries :: Python Modules",
     "Typing :: Typed",
 ]
-# `build-pyz` vendors the floor of each of these (src/dotagents/cli/build_pyz.py);
-# raise a floor and move its pin there in the same change.
+# `build-pyz` vendors the floor of each of these (src/dotagents/cli/build_pyz.py), ruamel.yaml
+# excepted; raise a floor and move its pin there in the same change.
 dependencies = [
     "duho>=0.7.9,<0.8",
     "pathapi>=0.1.0,<0.2",
     # The launchers of overlays' [scripts]: ScriptMaker writes the Windows .exe.
     "distlib>=0.4.0,<0.5",
     # The YAML parser events the vendored coqui_aos (src/dotagents/_vendor) reads OVERLAY.md and
-    # overlay.cfg manifests with. 0.19.1 is the first that requires no compiled package on any
-    # CPython, which is what lets the .pyz carry it.
-    "ruamel.yaml>=0.19.1,<0.20",
+    # overlay.cfg manifests with. build-pyz vendors 0.19.1, above this floor: the first release
+    # that requires no compiled package on any CPython, which is what lets the .pyz carry it.
+    "ruamel.yaml>=0.18.0,<0.20",
     # overlay.cfg manifests and TOML registries; tomllib is stdlib from 3.11.
     'tomli>=1.1.0; python_version < "3.11"',
 ]

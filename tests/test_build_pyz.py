@@ -54,11 +54,13 @@ def test_vendored_pins_are_the_declared_floors():
     """
     text = (REPO / "pyproject.toml").read_text(encoding="utf-8")
     floors = dict(re.findall(r"""["'](duho|pathapi|distlib|ruamel.yaml|tomli)>=([^,;"'\s]+)""", text))
+    # The .pyz carries ruamel.yaml 0.19.1, the first release with no compiled package, while pip
+    # installs take any release from 0.18.0 on.
+    assert (floors.pop("ruamel.yaml"), BuildPyz.ruamel_yaml_version) == ("0.18.0", "0.19.1")
     assert floors == {
         "duho": BuildPyz.duho_version,
         "pathapi": BuildPyz.pathapi_version,
         "distlib": BuildPyz.distlib_version,
-        "ruamel.yaml": BuildPyz.ruamel_yaml_version,
         "tomli": BuildPyz.tomli_version,
     }
 
