@@ -91,7 +91,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   implementation of the Agent Overlay Specification is held to. dotagents carries it: a copy of the
   package's modules and its MPL-2.0 licence is in `src/dotagents/_vendor/coqui_aos/`, unedited, at the
   commit `VENDORED.json` records (`tools/vendor_coqui_aos.py` copies another). It is not a PyPI
-  dependency; its YAML reader is, as `ruamel.yaml>=0.18.0,<0.20` (vendored in the `.pyz` at 0.18.0).
+  dependency; its YAML reader is, as `ruamel.yaml>=0.19.1,<0.20` (vendored in the `.pyz` at 0.19.1).
   A refusal is a `coqui_aos.Error` with a class; `dotagents._aos` keeps what is dotagents' own
   (applying one overlay for this machine, its secrets and the package environments overlays share).
 
@@ -100,6 +100,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - A skill fetch stopped at its size bound or timeout ends every process Git started, not only Git's own.
   On Windows one still writing made removing the scratch directory fail with `FileNotFoundError`
   instead of reporting that the fetch is too large.
+- `build-pyz` works on Python before 3.13: `ruamel.yaml` is vendored at 0.19.1, the first release that needs
+  no compiled package.
 
 ## [0.9.3] - 2026-11-11
 

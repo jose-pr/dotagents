@@ -104,7 +104,7 @@ class BuildPyz(LoggingArgs, Cmd):
     "Pinned distlib version to vendor (overlay script launchers)."
     ("--distlib-version",)
 
-    ruamel_yaml_version: str = "0.18.0"
+    ruamel_yaml_version: str = "0.19.1"
     "Pinned ruamel.yaml version to vendor (the YAML reader of the vendored coqui_aos)."
     ("--ruamel-yaml-version",)
 
