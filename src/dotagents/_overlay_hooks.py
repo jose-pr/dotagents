@@ -469,18 +469,51 @@ STATUS_PREFIX = "Overlay hooks: "
 FORWARDER = "overlay_hook.py"
 
 
+def _store_hooks(store: "str | os.PathLike[str]") -> "Iterable[list[dict[str, Any]]]":
+    """The hook entries of each overlay installed in ``store``."""
+    from dotagents import _activate
+    from dotagents._overlays import Overlay
+
+    interpreters = sorted(_activate.interpreters())
+    for overlay in Overlay.discover(Path(store) / "overlays", store):
+        entries, _ = _aos.hooks_of(overlay.document(), _activate.files(overlay), _aos.current_os(), interpreters)
+        yield entries
+
+
+def tool_matcher(store: "str | os.PathLike[str]", harness: Harness, event: str) -> "Optional[str]":
+    """The harness matcher for ``event``'s entry, or None for every tool.
+
+    It leaves out only the tools known to be of a kind no hook's ``match`` names: a tool the
+    harness may add, or an MCP one, is kind ``other``, which every hook of the event must see.
+    Only Claude Code gets one: the exclusion needs a lookahead, which Codex's regular
+    expressions do not have."""
+    if harness.id != CLAUDE.id or event not in ("pre-tool", "post-tool"):
+        return None
+    kinds: "set[str]" = set()
+    found = False
+    for entries in _store_hooks(store):
+        for entry in entries:
+            if entry["event"] != event:
+                continue
+            if entry["match"] is None:
+                return None
+            found = True
+            kinds.update(entry["match"])
+    if not found:
+        return None
+    from dotagents._hook_dispatch import _CLAUDE_KINDS
+
+    skipped = sorted(name for name, kind in _CLAUDE_KINDS.items() if kind not in kinds)
+    return "^(?!(?:%s)$)" % "|".join(skipped) if skipped else None
+
+
 def wanted_events(store: "str | os.PathLike[str]", harness: Harness) -> "dict[str, bool]":  # noqa: D401
     """The events of ``harness`` to wire for the overlays installed in ``store``, each with whether
     a hook of it refuses on failure (a guard). An event is wired when an installed overlay has a
     hook for it; ``session-start`` is wired for any overlay with hooks, since it is where an
     activation is reported. Nothing is wired for an overlay with none, so no process starts for them."""
-    from dotagents import _activate
-    from dotagents._overlays import Overlay
-
     wanted: "dict[str, bool]" = {}
-    interpreters = sorted(_activate.interpreters())
-    for overlay in Overlay.discover(Path(store) / "overlays", store):
-        entries, _ = _aos.hooks_of(overlay.document(), _activate.files(overlay), _aos.current_os(), interpreters)
+    for entries in _store_hooks(store):
         for entry in entries:
             if entry["event"] in harness.native:
                 wanted[entry["event"]] = wanted.get(entry["event"], False) or entry["on_failure"] == "refuse"

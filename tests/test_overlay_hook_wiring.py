@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import sys
 from pathlib import Path
 
@@ -179,3 +180,49 @@ def test_init_wires_claudes_overlay_hooks(tmp_path, monkeypatch):
     monkeypatch.setenv("AGENTS_HOME", str(rig.store))
     run_cmd(Init, global_scope=True, agents=["claude"], no_venv=True)
     assert ours(settings(config, "settings.json")["hooks"]["UserPromptSubmit"], "UserPromptSubmit")
+
+
+def _matchers(path: Path) -> "list":
+    return [e.get("matcher") for e in json.loads(path.read_text(encoding="utf-8"))["hooks"]["PreToolUse"]]
+
+
+def test_claude_matcher_leaves_out_only_tools_of_kinds_no_hook_matches(tmp_path, monkeypatch):
+    rig = Rig(tmp_path, "[hooks]\npre-tool = { match = [\"execute\"] }\n")
+    root = tmp_path / "claude"
+    agent = ClaudeAgent()
+    monkeypatch.setattr(agent, "_is_windows", lambda: True)
+    agent.wire_overlay_hooks(rig.store, dry_run=False, logger=LOG, config_root=root)
+    matchers = _matchers(root / "settings.local.json")
+    # The Git Bash entry and the PowerShell one alike.
+    assert len(matchers) == 2 and matchers[0] == matchers[1]
+    wanted = re.compile(matchers[0])
+    for name in ("Bash", "PowerShell", "Agent", "Monitor", "mcp__server__run", "ReadMcpResourceTool"):
+        assert wanted.search(name), name
+    for name in ("Read", "Edit", "Write", "NotebookEdit", "Glob", "Grep", "WebFetch"):
+        assert not wanted.search(name), name
+    # A hook that matches reads too brings them back.
+    write(rig.root / "overlay.cfg", "[hooks]\npre-tool = { match = [\"execute\", \"read\"] }\n")
+    agent.wire_overlay_hooks(rig.store, dry_run=False, logger=LOG, config_root=root)
+    wanted = re.compile(_matchers(root / "settings.local.json")[0])
+    assert wanted.search("Read") and not wanted.search("Edit")
+
+
+def test_claude_entry_has_no_matcher_for_a_hook_without_match(tmp_path):
+    rig = Rig(tmp_path, "[hooks]\npre-tool = { match = [\"execute\"] }\n")
+    root = tmp_path / "claude"
+    ClaudeAgent().wire_overlay_hooks(rig.store, dry_run=False, logger=LOG, config_root=root)
+    assert _matchers(root / "settings.local.json")[0]
+    # A second overlay's unscoped hook needs every tool, and the old matcher goes.
+    write(rig.store / "overlays" / "other" / "hook.py", "")
+    write(rig.store / "overlays" / "other" / "overlay.cfg", "[hooks]\npre-tool = {}\n")
+    ClaudeAgent().wire_overlay_hooks(rig.store, dry_run=False, logger=LOG, config_root=root)
+    assert set(_matchers(root / "settings.local.json")) == {None}
+
+
+def test_codex_entries_have_no_matcher(tmp_path):
+    rig = Rig(tmp_path, "[hooks]\npre-tool = { match = [\"execute\"] }\n")
+    agent = CodexAgent()
+    agent.scope_level = "user"
+    root = tmp_path / "codex"
+    agent.wire_overlay_hooks(rig.store, dry_run=False, logger=LOG, config_root=root)
+    assert set(_matchers(root / "hooks.json")) == {None}

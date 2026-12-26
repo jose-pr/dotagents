@@ -864,7 +864,9 @@ class ClaudeAgent(Agent):
             args = " ".join([harness.id, event, token])
             bash = "%s -I %s %s" % (_overlay_hooks.sh_quote(python.as_posix()),
                                     _overlay_hooks.sh_quote(script.as_posix()), args)
-            entries, c = _hooks.merge_hook(existing, bash, status_message=status, timeout=timeout)
+            matcher = _overlay_hooks.tool_matcher(dest, harness, event)
+            entries, c = _hooks.merge_hook(existing, bash, status_message=status, timeout=timeout,
+                                           matcher=matcher)
             changed |= c
             if windows:
                 # Windows without Git Bash: the same program under PowerShell, selecting
@@ -872,7 +874,7 @@ class ClaudeAgent(Agent):
                 power = self._PS_NO_BASH + "& %s -I %s %s }" % (_overlay_hooks.ps_quote(str(python)),
                                                               _overlay_hooks.ps_quote(str(script)), args)
                 entries, c = _hooks.merge_hook(entries, power, status_message=status + " (PowerShell)",
-                                               shell="powershell", timeout=timeout)
+                                               shell="powershell", timeout=timeout, matcher=matcher)
             else:
                 entries, c = _hooks.remove_hook(entries, status + " (PowerShell)")
             changed |= c

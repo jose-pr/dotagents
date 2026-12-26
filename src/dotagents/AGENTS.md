@@ -990,7 +990,8 @@ its directory, bounded by `LIMITS`.
   environment, limits=None) -> Fired`, `unsupported_reports(plans)`, `describe(report)`,
   `pre_env(plans, session, base, harness, *, cwd=None) -> (reports, non_defaults)`.
 - Wiring: `STATUS_PREFIX`, `FORWARDER = "overlay_hook.py"`, `wanted_events(store, harness) ->
-  {event: guarded}`, `level_token(dest, user_store)` (`user` or `project-<hash>`: the only thing
+  {event: guarded}`, `tool_matcher(store, harness, event)` (Claude Code's entry `matcher` from the hooks' `match`:
+  every tool but the known ones of other kinds, or None), `level_token(dest, user_store)` (`user` or `project-<hash>`: the only thing
   in an entry's text besides the harness and the event), `sh_quote` / `ps_quote` (single-quote a
   path for bash / PowerShell), `code_root()`, `forwarder_record(user_store, guards)`,
   `record_path`, `write_record`, `remove_record`, `interpreter_problem(config_dir, token)` (the
