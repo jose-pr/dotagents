@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.5] - 2026-12-27
+
 ### Added
 
 - `dotagents context` warns about a project `AGENTS.md` or `AGENTS.local.md` over 150 lines, in its output and
@@ -39,6 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   one of dotagents' marker lines is still left out.
 
 ## [0.9.4] - 2026-12-26
+
+Tagged, never published: its changes ship in 0.9.5.
 
 ### Security
 
@@ -1985,7 +1989,8 @@ Patch release: the PATH/POSIX-conversion fix above (the only change since 0.3.0)
   affected module sources (`dotagents.cli`, `duho.presets`) to extracted temp files
   before dispatch; a no-op for a plain install.
 
-[Unreleased]: https://github.com/jose-pr/dotagents/compare/v0.9.4...HEAD
+[Unreleased]: https://github.com/jose-pr/dotagents/compare/v0.9.5...HEAD
+[0.9.5]: https://github.com/jose-pr/dotagents/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/jose-pr/dotagents/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/jose-pr/dotagents/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/jose-pr/dotagents/compare/v0.9.1...v0.9.2
