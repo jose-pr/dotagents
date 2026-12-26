@@ -11,7 +11,10 @@ from pathlib import Path
 import pytest
 from _helpers import run_cmd as _run
 
+from dotagents._closing import Evidence
+
 ROOT = Path(__file__).resolve().parents[1]
+OWNER = Evidence(owner="close it", date="2026-01-02")
 
 MODULE_PATH = ROOT / "src" / "dotagents" / "_overlay" / "dotagents" / "cmds" / "findings.py"
 
@@ -78,12 +81,12 @@ def test_store_add_done_reopen_remove_without_index(findings_mod, tmp_path):
     assert store.processed() == []
 
     # done: resolution appended, status/date set, file MOVED to processed/.
-    d = store.done("bare-refs-were-never-inlined", "fixed in _context")
+    d = store.done("bare-refs-were-never-inlined", "fixed in _context", OWNER)
     assert d.path == store.processed_dir / "bare-refs-were-never-inlined.md"
     assert d.path.is_file() and not f.path.exists()
     text = d.path.read_text(encoding="utf-8")
     assert "status:" not in text and "processed: " in text
-    assert "## Resolution (" in text and text.rstrip().endswith("fixed in _context")
+    assert "## Resolution (" in text and "fixed in _context\n\nClosed on:" in text
     assert store.active() == [] and [x.name for x in store.processed()] == ["bare-refs-were-never-inlined"]
     assert not (store.root / "INDEX.md").exists()
     assert store.get("bare-refs-were-never-inlined.md").status == "processed"
@@ -104,10 +107,10 @@ def test_store_done_requires_resolution_and_rejects_double(findings_mod, tmp_pat
     store = findings_mod.FindingsStore(tmp_path / "findings")
     store.add("thing", name="thing")
     with pytest.raises(SystemExit, match="resolution is required"):
-        store.done("thing", "   ")
-    store.done("thing", "ok")
+        store.done("thing", "   ", OWNER)
+    store.done("thing", "ok", OWNER)
     with pytest.raises(SystemExit, match="already processed"):
-        store.done("thing", "again")
+        store.done("thing", "again", OWNER)
     with pytest.raises(SystemExit, match="no finding"):
         store.require("missing")
 
@@ -117,7 +120,7 @@ def test_store_add_rejects_duplicates_and_empty(findings_mod, tmp_path):
     store.add("dup", name="dup")
     with pytest.raises(SystemExit, match="already exists"):
         store.add("dup again", name="dup")
-    store.done("dup", "r")
+    store.done("dup", "r", OWNER)
     with pytest.raises(SystemExit, match="already exists"):
         store.add("dup", name="dup")
     with pytest.raises(SystemExit, match="one-line description"):
@@ -143,7 +146,7 @@ def test_store_lists_hand_written_notes_and_skips_index(findings_mod, tmp_path):
     (root / "note.md").write_text("# A hand-written note\n", encoding="utf-8")
     store = findings_mod.FindingsStore(root)
     assert [f.name for f in store.active()] == ["note"]
-    d = store.done("note", "handled")
+    d = store.done("note", "handled", OWNER)
     assert d.path.read_text(encoding="utf-8").startswith("---\ndescription: A hand-written note\n")
 
 
@@ -181,7 +184,7 @@ def test_cmd_list_query_show_set_edit_and_migrate(findings_mod, tmp_path, capsys
     d = tmp_path / "q"
     _run(F.Add, description="First", name="first", severity="high", category="security", body="details of first", dir=d)
     _run(F.Add, description="Second", name="second", severity="low", category="docs", dir=d)
-    _run(F.Done, name="second", resolution="done because", dir=d)
+    _run(F.Done, name="second", resolution="done because", dir=d, owner="close it", date="2026-01-02")
     capsys.readouterr()
 
     _run(F.List, dir=d)
@@ -220,7 +223,7 @@ def test_cmd_body_and_resolution_from_file_and_stdin(findings_mod, tmp_path, mon
 
     import io
     monkeypatch.setattr(sys, "stdin", io.StringIO("resolved via stdin\n"))
-    _run(F.Done, name="filed", resolution_file=Path("-"), dir=d)
+    _run(F.Done, name="filed", resolution_file=Path("-"), dir=d, owner="close it", date="2026-01-02")
     assert "resolved via stdin" in (d / "processed" / "filed.md").read_text(encoding="utf-8")
     _run(F.Reopen, name="filed", dir=d)
     assert (d / "active" / "filed.md").is_file()
@@ -381,7 +384,7 @@ def test_migrate_strips_name_and_status_and_later_writes_keep_them_out(findings_
 
     store = findings_mod.FindingsStore(root)
     store.add("third thing")
-    store.done("one", "fixed")
+    store.done("one", "fixed", OWNER)
     for path in (root / "active" / "third-thing.md", root / "processed" / "one.md"):
         head = path.read_text(encoding="utf-8").split("---\n")[1]
         assert "name:" not in head and "status:" not in head

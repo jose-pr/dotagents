@@ -18,6 +18,7 @@ import tempfile
 from pathlib import Path
 
 import pytest
+from dotagents._closing import Evidence
 
 from dotagents import cli
 from _helpers import run_cmd as _run
@@ -283,7 +284,7 @@ def test_a_bom_does_not_hide_the_frontmatter(findings_mod, tmp_path):
     finding = findings_mod.FindingsStore(d).get("bommed")
     assert finding.description == "written by PowerShell 5"
 
-    _run(F.Done, name="bommed", resolution="fixed", dir=d)
+    _run(F.Done, name="bommed", resolution="fixed", dir=d, owner="close it", date="2026-01-02")
     text = (d / "processed" / "bommed.md").read_bytes().decode("utf-8")
     assert text.startswith("---\ndescription: written by PowerShell 5\n")
     assert text.count("---\n") == 2, "one frontmatter, not one nested in the body"
@@ -363,7 +364,7 @@ def test_reopen_never_overwrites_an_active_finding(findings_mod, tmp_path):
 def test_remove_refuses_a_processed_finding(findings_mod, tmp_path):
     store = findings_mod.FindingsStore(tmp_path / "q")
     store.add("to be processed", name="p")
-    store.done("p", "resolved")
+    store.done("p", "resolved", Evidence(owner="close it", date="2026-01-02"))
     with pytest.raises(SystemExit, match="reopen"):
         store.remove("p")
     assert (tmp_path / "q" / "processed" / "p.md").is_file()
