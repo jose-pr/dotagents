@@ -86,6 +86,28 @@ def test_python_dependencies_go_into_the_shared_environment_before_setup(tmp_pat
     assert env["PYTHONPATH"].split(os.pathsep)[:2] == [str(installed.path / "lib" / "python"), str(built)]
 
 
+def test_a_package_changed_under_the_same_version_is_installed_again(tmp_path, store, wheels):
+    """pip keeps an installed distribution whose version still satisfies the file; every build goes into
+    a directory of its own, so it never finds one."""
+    src, seen = tmp_path / "src", []
+    for text, line in (("one", "depa"), ("two", "depa==1.0")):
+        make_wheel(wheels, "depa", "WHO = %r\n" % text)
+        _write(src / "tool" / "lib" / "python" / "requirements.txt", line + "\n")
+        assert _add(src, store, "tool") == 0
+        seen.append((_deps.packages_dir(store, SHARED) / "depa.py").read_text(encoding="utf-8").strip())
+    assert seen == ["WHO = 'one'", "WHO = 'two'"]
+
+
+def test_a_requirement_at_a_git_commit_is_refused(tmp_path, store, caplog):
+    src = tmp_path / "src"
+    _write(src / "tool" / "lib" / "python" / "requirements.txt",
+           "depa @ git+https://example.com/depa@%s\n" % ("0" * 40))
+    with caplog.at_level(logging.ERROR), pytest.raises(SystemExit):
+        _add(src, store, "tool")
+    assert "a direct URL" in caplog.text
+    assert _deps.packages_dir(store, SHARED) is None
+
+
 def test_a_requirements_file_with_every_hash_is_a_lock(tmp_path, store, wheels, caplog):
     wheel = make_wheel(wheels, "depa", "WHO = 'a'\n")
     digest = hashlib.sha256(wheel.read_bytes()).hexdigest()

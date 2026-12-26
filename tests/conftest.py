@@ -76,6 +76,20 @@ def _is_session_var(name: str) -> bool:
     )
 
 
+def pytest_sessionstart(session):
+    """Refuse a run whose libraries came from a hand-set PYTHONPATH: every subprocess the tests start
+    gets `src/` alone, so dozens of them would fail on imports that work in this process."""
+    if hasattr(session.config, "workerinput"):
+        return  # pytest-xdist: the controller has checked
+    env = dict(os.environ, PYTHONPATH=str(SRC))
+    done = subprocess.run([sys.executable, "-c", "import duho, pathapi, distlib, ruamel.yaml"],
+                          env=env, capture_output=True, text=True)
+    if done.returncode != 0:
+        pytest.exit("%s cannot import dotagents' dependencies by itself (%s): install the project into its "
+                    'environment, `python -m pip install -e ".[dev]"`, and leave PYTHONPATH unset'
+                    % (sys.executable, (done.stderr.strip().splitlines() or ["no output"])[-1]), returncode=4)
+
+
 @pytest.fixture(autouse=True)
 def _isolate(tmp_path_factory, monkeypatch):
     sandbox = tmp_path_factory.mktemp("isolated")
