@@ -28,6 +28,7 @@ from typing import Any, Optional
 
 from duho import Cli, LoggingArgs
 
+from dotagents import _closing
 from dotagents._fs import write_text_lf
 from dotagents._records import (
     FolderStore,
@@ -49,13 +50,15 @@ from dotagents.cli import DotAgentsArgs, _write_stdout
 FINDINGS_DIRNAME = "findings"
 ACTIVE_DIRNAME = "active"
 PROCESSED_DIRNAME = "processed"
+REVIEW_DIRNAME = "review"
 INDEX_NAME = "INDEX.md"
 _NOT_FINDINGS = {INDEX_NAME.lower(), "readme.md"}
 _RESERVED_SLUGS = {name[:-3] for name in _NOT_FINDINGS} | {ACTIVE_DIRNAME, PROCESSED_DIRNAME}
 _META_KEYS = (
     "name", "description", "status", "severity", "category", "source",
     "credibility", "confidence", "where", "reviewed", "links",
-    "created", "updated", "processed", "provider",
+    "created", "updated", "processed",
+    "commits", "commit_repo", "owner_quote", "owner_date", "moved_to", "verified", "offline", "provider",
 )
 _FRONTMATTER_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", re.DOTALL)
 _MAX_SLUG = 60
@@ -64,6 +67,7 @@ _DERIVED_KEYS = ("name", "status")
 _DERIVED_KEY_RE = re.compile(r"^(?:name|status)[ \t]*:[^\r\n]*(?:\r?\n|\Z)", re.MULTILINE)
 
 STATUS_DIRS = {"active": ACTIVE_DIRNAME, "processed": PROCESSED_DIRNAME}
+_STATUS_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 
 _LOGGER = logging.getLogger("dotagents.findings")
 
@@ -146,7 +150,7 @@ class Finding:
             meta["description"] = cls._first_line(body)
         if not meta.get("status"):
             parent = path.parent.name.lower()
-            meta["status"] = PROCESSED_DIRNAME if parent == PROCESSED_DIRNAME else ACTIVE_DIRNAME
+            meta["status"] = parent if parent in (PROCESSED_DIRNAME, REVIEW_DIRNAME) else ACTIVE_DIRNAME
         return cls(path, meta, body.lstrip("\r\n"))
 
     @staticmethod
@@ -232,9 +236,10 @@ class FindingsStore:
         return out
 
     def active(self) -> "list[Finding]":
-        # Read both new `active/*.md` and legacy top-level `*.md`
+        # `active/*.md`, those waiting on the owner in `review/`, and legacy top-level `*.md`
         seen: "dict[str, Finding]" = {}
-        for f in self._findings_in(self.active_dir) + self._findings_in(self.root):
+        for f in (self._findings_in(self.active_dir) + self._findings_in(self.root / REVIEW_DIRNAME)
+                  + self._findings_in(self.root)):
             seen.setdefault(f.name, f)
         return list(seen.values())
 
@@ -245,7 +250,8 @@ class FindingsStore:
         out = self.active() + self.processed()
         if self.root.is_dir():
             for d in sorted(self.root.iterdir()):
-                if d.is_dir() and d.name not in (ACTIVE_DIRNAME, PROCESSED_DIRNAME, "archive") and not d.name.startswith("."):
+                if (d.is_dir() and d.name not in (ACTIVE_DIRNAME, REVIEW_DIRNAME, PROCESSED_DIRNAME, "archive")
+                        and not d.name.startswith(".")):
                     out.extend(self._findings_in(d))
         return out
 
@@ -311,6 +317,13 @@ class FindingsStore:
 
     def set_attrs(self, name: str, updates: "dict[str, Any]", *, unset: "Optional[list[str]]" = None) -> Finding:
         finding = self.require(name)
+        if "status" in updates and updates["status"]:
+            status = str(updates["status"]).strip().lower()
+            if not _STATUS_RE.match(status):
+                raise SystemExit("error: a status is one word (letters, digits, `-`, `_`), not %r" % updates["status"])
+            if status in _closing.CLOSING:
+                raise SystemExit("error: %r closes a finding: use `findings done` with --commit, --owner or "
+                                 "--moved-to" % status)
         for k in (unset or []):
             finding.meta.pop(k, None)
         for k, v in updates.items():
@@ -362,7 +375,7 @@ class FindingsStore:
         finding.save()
         return finding
 
-    def done(self, name: str, resolution: str) -> Finding:
+    def done(self, name: str, resolution: str, evidence: "Optional[_closing.Evidence]" = None) -> Finding:
         resolution = resolution.strip()
         if not resolution:
             raise SystemExit(
@@ -374,11 +387,19 @@ class FindingsStore:
             raise SystemExit("error: finding %r is already processed (%s)" % (finding.name, finding.path))
         dest = self.processed_dir / finding.path.name
         self._refuse_to_overwrite(finding, dest)
+        fields, summary = _closing.check_close(
+            evidence, name=finding.name, text="%s\n%s" % (finding.description, finding.body),
+            records_root=self.root, self_path=finding.path,
+            review="dotagents findings set %s --attr status=review" % finding.name)
+        for key in _closing.FIELDS:
+            finding.meta.pop(key, None)
+        finding.meta.update(fields)
         today = _today()
         finding.meta["status"] = PROCESSED_DIRNAME
         finding.meta["processed"] = today
         finding.meta["updated"] = today
-        finding.body = finding.body.rstrip("\r\n") + "\n\n## Resolution (%s)\n\n%s\n" % (today, resolution)
+        finding.body = finding.body.rstrip("\r\n") + "\n\n## Resolution (%s)\n\n%s\n\n%s\n" % (
+            today, resolution, summary)
         finding.save()
         dest.parent.mkdir(parents=True, exist_ok=True)
         finding.path.replace(dest)
@@ -387,14 +408,15 @@ class FindingsStore:
 
     def reopen(self, name: str) -> Finding:
         finding = self.require(name)
-        if finding.is_active:
+        if finding.is_active and finding.status != REVIEW_DIRNAME:
             raise SystemExit("error: finding %r is already active (%s)" % (finding.name, finding.path))
         dest = self.active_dir / finding.path.name
         self._refuse_to_overwrite(finding, dest)
         self._refuse_to_overwrite(finding, self.root / finding.path.name)
         finding.meta["status"] = ACTIVE_DIRNAME
         finding.meta["updated"] = _today()
-        finding.meta.pop("processed", None)
+        for key in ("processed",) + _closing.FIELDS:
+            finding.meta.pop(key, None)
         finding.save()
         dest.parent.mkdir(parents=True, exist_ok=True)
         finding.path.replace(dest)
@@ -630,7 +652,7 @@ class Findings(LoggingArgs, Cli):
                 return 0
             show_status = self.all
             for f in findings:
-                prefix = "[%s] " % f.status if show_status else ""
+                prefix = "[%s] " % f.status if show_status or f.status == REVIEW_DIRNAME else ""
                 _write_stdout("%s%s: %s\n" % (prefix, f.name, f.description))
             return 0
 
@@ -773,7 +795,9 @@ class Findings(LoggingArgs, Cli):
             return 0
 
     class Done(_Base):
-        """Mark a finding addressed: append resolution, move to `processed/`."""
+        """Mark a finding addressed: append resolution, move to `processed/`.
+
+        Needs --commit, --owner with --date, or --moved-to; anything else waits in `status=review`."""
 
         _parsername_ = "done"
 
@@ -789,9 +813,40 @@ class Findings(LoggingArgs, Cli):
         "Read the resolution from a file (`-` = stdin)."
         ("--resolution-file",)
 
+        commit: "list[str]" = []
+        "A commit the work is in, on origin's default branch (repeatable)."
+        ("--commit",)
+
+        owner: str = ""
+        "The owner's words that close it, verbatim (needs --date)."
+        ("--owner",)
+
+        date: str = ""
+        "The day the owner said it, YYYY-MM-DD."
+        ("--date",)
+
+        moved_to: str = ""
+        "The record the work moved to: a path, or repo:name."
+        ("--moved-to",)
+
+        verified: str = ""
+        "Where it was run, for a finding that names a platform, a device or a live service."
+        ("--verified",)
+
+        offline: bool = False
+        "Check --commit against the refs already fetched, without `git fetch`."
+        ("--offline",)
+
+        repo: Optional[Path] = None
+        "The repository --commit is in (default: the project of the findings)."
+        ("--repo",)
+
         def __call__(self) -> int:
             resolution = _read_text_arg(self.resolution, self.resolution_file) or ""
-            finding = self.store().done(self.name, resolution)
+            evidence = _closing.Evidence(
+                commits=list(self.commit), owner=self.owner, date=self.date, moved_to=self.moved_to,
+                verified=self.verified, offline=self.offline, repo=self.repo)
+            finding = self.store().done(self.name, resolution, evidence)
             self._logger_.info("processed finding %s", finding.name)
             _write_stdout("%s\n" % (finding.path,))
             return 0

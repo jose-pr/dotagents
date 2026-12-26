@@ -18,12 +18,12 @@ Startup: annotate that you read `{{AGENTS_MD}}`.
   under this config directory and the project's `.agents/`: read them with the overlay
   file; they extend it and win on conflict
   (`dotagents context` lists the ones it finds). Never put user text in an overlay file.
-- **Global-config misses**: if these instructions caused a mistake or rework, or you
-  have an idea, record it and move on; don't edit the config:
-  `dotagents findings add -g "<one line>" -b "<what happened, evidence>"`. List the
-  queue with `dotagents findings list -g` (project queue: drop `-g`). Triage changes
-  the config (a fact goes into a `kb/` file routed from "Load on demand") or decides
-  no change is needed, then `dotagents findings done -g <name> -r "<resolution>"`.
+- **Global-config misses**: if these instructions cause rework, or you have an idea,
+  record it, don't edit the config: `dotagents findings add -g "<line>" -b "<evidence>"`.
+  Queue: `dotagents findings list -g` (project: drop `-g`). Triage changes the config
+  (facts go in a routed `kb/` file), then `dotagents findings done -g <name> -r "<how>"`
+  with `--commit` or `--moved-to`. "No change" needs `--owner`; else set
+  `-a status=review`.
 - **Python for skills**: run every skill script, overlay `bin/` helper and anything
   importing an overlay's `lib/python/` with `$AGENTS_PYTHON` (PowerShell
   `& $env:AGENTS_PYTHON`), never a bare `python`, `python3` or `py`. It is the scope's
