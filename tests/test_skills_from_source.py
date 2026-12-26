@@ -549,6 +549,25 @@ def test_a_fetched_copy_is_taken_down_when_a_bundled_skill_arrives_for_its_name(
     assert "Mine." in (scope_root / "skills" / "deploy" / "SKILL.md").read_text(encoding="utf-8")
 
 
+def test_a_fetch_past_the_byte_bound_is_refused_when_it_ends_before_the_first_look(tmp_path, monkeypatch):
+    class Done:
+        args, returncode = ["git"], 0
+
+        def __init__(self, cwd):
+            self.cwd = Path(cwd)
+
+        def communicate(self, data=None, timeout=None):
+            (self.cwd / "pack").write_bytes(bytes(2 * 1024 * 1024))
+            return b"", b""
+
+    monkeypatch.setattr(_skill_sources._run, "start_contained", lambda argv, cwd, **options: (Done(cwd), None))
+    monkeypatch.setattr(_skill_sources._run, "end_contained", lambda process, job: None)
+    fetcher = _skill_sources.GitFetcher(tmp_path / "fs", max_fetch_bytes=1024 * 1024)
+    with pytest.raises(coqui_aos.Error) as caught:
+        fetcher.fetch(coqui_aos.Source.parse(HOST + "#skills/review"))
+    assert caught.value.class_ is coqui_aos.Class.TOO_LARGE
+
+
 def test_a_fetch_past_the_byte_bound_is_ended(tmp_path, remote):
     big = os.urandom(3 * 1024 * 1024)
     _plumb_commit(remote, [("skills/review/big.bin", big)])
@@ -572,7 +591,7 @@ with open("pack", "wb") as held:
     for n in range(1, 1000):
         held.write(bytes(65536)); held.flush()
         open("tmp_%d" % n, "wb").close()
-        with open(sys.argv[1], "wb") as beat: beat.write(str(n).encode())
+        with open(sys.argv[1], "ab") as beat: beat.write(b".")
         time.sleep(0.01)
 ''', heartbeat])
     helper.wait()

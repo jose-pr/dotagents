@@ -113,7 +113,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - A skill fetch stopped at its size bound or timeout ends every process Git started, not only Git's own.
   On Windows one still writing made removing the scratch directory fail with `FileNotFoundError`
-  instead of reporting that the fetch is too large.
+  instead of reporting that the fetch is too large. The bound also holds for a fetch that ends before the
+  first look at its size, which was let through.
 - `tools/cloud-setup.sh` links the project with the private-sync overlay's `private-sync link`. It looked for
   the `link-project` command that overlay no longer has, so a new container's project was left unlinked.
 - Codex's hooks run on Windows. Codex runs `commandWindows` through PowerShell, where the quoted interpreter

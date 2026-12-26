@@ -294,10 +294,14 @@ class GitFetcher(object):
             out += ["-c", item]
         return out + list(args)
 
+    def _bounded(self, cwd: Path) -> None:
+        if _dir_bytes(cwd) > self.max_fetch_bytes:
+            raise Error(Class.TOO_LARGE, "the fetch is larger than %d bytes" % self.max_fetch_bytes) from None
+
     def _run(self, args: "Sequence[str]", cwd: Path, *, data: "Optional[bytes]" = None,
              watch: bool = False) -> "subprocess.CompletedProcess":
         """One Git command, ended with everything it started when it runs past the timeout or, with ``watch``,
-        when ``cwd`` holds more than the bound. Git leaves the writing to processes of its own (`index-pack`, a
+        when ``cwd`` holds more than the bound, which is also checked when it ends by itself. Git leaves the writing to processes of its own (`index-pack`, a
         remote helper): one left behind would keep writing into a directory its caller removes."""
         try:
             proc, job = _run.start_contained(
@@ -315,11 +319,11 @@ class GitFetcher(object):
                 except subprocess.TimeoutExpired:
                     if not watch or time.monotonic() > deadline:
                         raise Error(Class.IO, "git timed out") from None
-                    if _dir_bytes(cwd) > self.max_fetch_bytes:
-                        raise Error(Class.TOO_LARGE,
-                                    "the fetch is larger than %d bytes" % self.max_fetch_bytes) from None
+                    self._bounded(cwd)
                     continue
                 finished = True
+                if watch:
+                    self._bounded(cwd)
                 return subprocess.CompletedProcess(proc.args, proc.returncode, out, err)
         finally:
             _run.end_contained(proc, job)
