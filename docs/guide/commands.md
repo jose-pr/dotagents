@@ -202,7 +202,9 @@ dotagents could detect it by), and user store (`-g`) only. `init` deploys a scri
 into `~/.gemini/config/hooks/` and wires it as a `PreInvocation` hook under a
 `"dotagents"` entry in `~/.gemini/config/hooks.json`. The hook fires every model turn
 and sends the context on the first one only. It carries no env: Antigravity's
-`PreToolUse` cannot rewrite a command.
+`PreToolUse` cannot rewrite a command. Antigravity also loads
+`~/.gemini/config/AGENTS.md`; `init` removes a `dotagents:begin`/`dotagents:end` block
+an old version left there and keeps your own text.
 
 **Gemini CLI, Cursor, Copilot, pi** — no hooks. Gemini CLI gets an `@` import of the
 store's `AGENTS.md` in its `GEMINI.md`, pi a pointer in its config dir (user store

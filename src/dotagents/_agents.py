@@ -911,9 +911,10 @@ class AntigravityAgent(Agent):
     # project-level rules FOLDER, ".agents/rules/", not a single root file.
     # `write_context` places dotagents' own file inside that folder.
     context_files = [".agents/rules/dotagents.md"]
-    # Global rules load from "~/.gemini/GEMINI.md" -- shared with GeminiAgent's
-    # own file, per the docs, not a separate Antigravity-only global file.
-    harness_loads = ["~/.gemini/GEMINI.md", ".agents/rules/dotagents.md"]
+    # Global rules load from "~/.gemini/GEMINI.md", shared with GeminiAgent's
+    # own file, and from the config dir's AGENTS.md, which the docs leave out.
+    GLOBAL_RULES = ".gemini/config/AGENTS.md"
+    harness_loads = ["~/" + GLOBAL_RULES, "~/.gemini/GEMINI.md", ".agents/rules/dotagents.md"]
     # The rules-folder file is OURS (nothing else writes it), so the whole file
     # is the managed block -- `merge_context_block` creates/refreshes it.
     context_target = ".agents/rules/dotagents.md"
@@ -951,6 +952,24 @@ class AntigravityAgent(Agent):
     # a hook that cannot start. Known gap, no fix available inside the hook
     # entry itself.
     PREINVOCATION_HOOK_SCRIPT = "preinvocation_antigravity_context.py"
+
+    def write_base_config(self, dest: Path, *, dry_run: bool, logger) -> None:
+        """Take a managed block out of :attr:`GLOBAL_RULES`: the hook brings the
+        context, and nothing refreshes a block there, so it would contradict the
+        store. A file that is the store's own AGENTS.md (a link) is left alone."""
+        super().write_base_config(dest, dry_run=dry_run, logger=logger)
+        if not self._user_scope(dest):
+            return
+        from dotagents._merge import remove_block
+
+        rules, store = Path.home() / self.GLOBAL_RULES, Path(dest) / "AGENTS.md"
+        try:
+            if rules.samefile(store):
+                return
+        except OSError:
+            pass
+        if remove_block(rules, dry_run=dry_run) == "removed" and logger:
+            logger.info("%s: the stale dotagents block in %s", "would remove" if dry_run else "removed", rules)
 
     def wire_hooks(
         self, dest: Path, *, dry_run: bool, logger, config_root: "Optional[Path]" = None

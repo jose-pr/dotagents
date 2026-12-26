@@ -115,6 +115,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `init` wrote was a string and not a call, so every run failed and a session got no context. Run
   `dotagents init -g --agents codex` again: the entries change, so Codex asks once more whether to trust
   them, and `init` says so.
+- `dotagents init -g --agents antigravity` takes the block an old dotagents left in `~/.gemini/config/AGENTS.md`
+  out of it and keeps the rest of the file. Antigravity reads that file, so the old rules hid the current ones;
+  `dotagents context` also knows now that Antigravity loads it.
 - `build-pyz` works on Python before 3.13: `ruamel.yaml` is vendored at 0.19.1, the first release that needs
   no compiled package.
 

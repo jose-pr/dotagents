@@ -159,7 +159,7 @@ _GUARDED = (
     ".agents/findings", ".agents/.cache",
     ".claude/settings.json", ".claude/CLAUDE.md", ".claude/skills",
     ".codex/hooks.json", ".codex/config.toml", ".codex/hooks", ".codex/AGENTS.md",
-    ".gemini/config/hooks.json", ".gemini/config/hooks", ".gemini/GEMINI.md",
+    ".gemini/config/hooks.json", ".gemini/config/hooks", ".gemini/config/AGENTS.md", ".gemini/GEMINI.md",
     ".pi/agent",
 )
 

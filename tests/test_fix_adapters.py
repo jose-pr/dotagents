@@ -142,6 +142,48 @@ def test_project_include_in_a_tracked_claude_file_warns(tmp_path, caplog):
     assert "not gitignored" in caplog.text
 
 
+def _antigravity_rules(text):
+    rules = Path.home() / ".gemini" / "config" / "AGENTS.md"
+    rules.parent.mkdir(parents=True)
+    rules.write_text(text, encoding="utf-8")
+    return rules
+
+
+def _init(store, scope, project, dry_run=False):
+    agent = _agents.AntigravityAgent()
+    agent.scope_level, agent.project_root = scope, project
+    agent.write_base_config(store, dry_run=dry_run, logger=_log())
+
+
+def test_antigravity_retires_a_stale_block_and_keeps_the_users_text(tmp_path, caplog):
+    before = "# Mine\n\n" + BASE + "\n# Also mine\n"
+    rules, store = _antigravity_rules(before), tmp_path / "store"
+    _init(store, "project", tmp_path)
+    assert rules.read_text(encoding="utf-8") == before, "a project's init leaves global files alone"
+    with caplog.at_level(logging.INFO):
+        _init(store, "user", None, dry_run=True)
+    assert rules.read_text(encoding="utf-8") == before and "would remove" in caplog.text
+    _init(store, "user", None)
+    assert rules.read_text(encoding="utf-8") == "# Mine\n\n# Also mine\n"
+    _init(store, "user", None)
+    assert rules.read_text(encoding="utf-8") == "# Mine\n\n# Also mine\n"
+
+
+def test_antigravity_leaves_rules_that_are_the_stores_own_file(tmp_path):
+    import os
+
+    rules, store = _antigravity_rules(BASE), tmp_path / "store"
+    store.mkdir()
+    os.link(str(rules), str(store / "AGENTS.md"))
+    _init(store, "user", None)
+    assert rules.read_text(encoding="utf-8") == BASE
+
+
+def test_antigravity_loads_its_global_rules_itself(tmp_path):
+    rules = _antigravity_rules("# Mine\n")
+    assert rules.resolve() in _agents.AntigravityAgent().loaded_paths(tmp_path)
+
+
 def test_antigravity_hook_runs_the_absolute_interpreter(tmp_path):
     import json
 

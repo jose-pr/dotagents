@@ -844,7 +844,9 @@ API:
   - `AntigravityAgent` (`antigravity`: `antigravity`, `.agents/rules/dotagents.md`,
     no CLI, never detected) — user scope only: deploys
     `PREINVOCATION_HOOK_SCRIPT` into `~/.gemini/config/hooks/` and merges a
-    `PreInvocation` hook under the `"dotagents"` key of `~/.gemini/config/hooks.json`.
+    `PreInvocation` hook under the `"dotagents"` key of `~/.gemini/config/hooks.json`;
+    `write_base_config` removes a managed block from `~/.gemini/config/AGENTS.md`
+    (`GLOBAL_RULES`), which Antigravity loads and nothing refreshes.
   - `GeminiAgent` (`gemini`: `gemini-cli`, `GEMINI.md`, `gemini`, `GEMINI_CLI`) —
     `@<store>/AGENTS.md` import in `~/.gemini/GEMINI.md` (user) or
     `<project>/GEMINI.md`; no hooks.
