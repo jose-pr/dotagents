@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** `findings done` needs evidence: `--commit SHA` (on origin's default branch), `--owner "<quote>" --date YYYY-MM-DD`, or `--moved-to <record path or repo:name>`. A finding that names a platform, device, live service or CI also needs `--verified` with a commit. `findings set` no longer sets a closing status; `status=review` (waiting on the owner) is listed with the active findings.
+
 ### Fixed
 
 - Requirements files that pip accepts are read again. The check made before pip runs refused a version in

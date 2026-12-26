@@ -510,7 +510,8 @@ dotagents findings query "SELECT name, severity, description FROM findings WHERE
 dotagents findings show <name>              # the whole file (--json for a structured form)
 dotagents findings set <name> -a severity=medium -a links=[a,b]
 dotagents findings edit <name> --append "## Follow-up\n\nre-measured"
-dotagents findings done <name> -r "fixed in _context; test added"
+dotagents findings done <name> -r "fixed in _context; test added" --commit <sha>
+dotagents findings set <name> -a status=review   # waiting on the owner
 dotagents findings reopen <name>
 dotagents findings remove <name>            # an active finding recorded by mistake
 dotagents findings migrate                  # move legacy files to active/, drop INDEX.md
@@ -518,6 +519,18 @@ dotagents findings requote                  # quote frontmatter values YAML cann
 dotagents findings providers                # show configured backend (default: markdown)
 dotagents findings path                     # where this scope's queue lives
 ```
+
+`done` is refused without evidence, which is written into the frontmatter and the `## Resolution` section:
+
+- `--commit SHA` (repeatable): after `git fetch origin`, each must be a commit id (a branch or tag name does not
+  count) reachable from origin's default branch of the repository that holds `.agents/`; `--repo DIR` names another.
+  A failed fetch refuses, and `--offline` checks the refs already fetched.
+- `--owner "<quote>" --date YYYY-MM-DD`: the owner's own words, stored verbatim (no change, declined, superseded).
+- `--moved-to <record path or repo:name>`: another record that exists and is open or done.
+
+A finding whose text names macOS, Linux desktop, Windows, Android or Waydroid, iOS, a device, a live, real or
+production server or service, or CI needs `--verified "<where it ran>"` with `--commit`. Anything else stays open:
+`set <name> -a status=review` parks it for the owner, and `set` never sets a closing status.
 
 - Scope: the project by default (`<project>/.agents/findings/`), the user store
   with `-g` (`<store>/findings/`), or any directory with `--dir` (e.g.
