@@ -132,16 +132,19 @@ the store's, else `dotagents` on `PATH`.
 | Hook | Command | Why |
 | --- | --- | --- |
 | `SessionStart` | writes `dotagents env --diff --format export` into `$CLAUDE_ENV_FILE` (`--into`: one block, replaced on every run; `PATH` as a prefix on the shell's own), then runs `dotagents context` | Claude sources `$CLAUDE_ENV_FILE` before each Bash command, so the env layers reach every command in the session; and it injects the hook's **stdout into the session context**, which is how the assembled context reaches the model. |
-| `CwdChanged` | when the new directory has a `.agents/`, writes `export AGENTS_PROJECT_ROOT=<it>` into `$CLAUDE_ENV_FILE`, replacing the pin an earlier `cd` wrote; then prints the directory's `AGENTS.md` if there is one | Re-pins the project root after a `cd` into another project, and surfaces that directory's `AGENTS.md`. |
+| `CwdChanged` | when the new directory has a `.agents/`, writes `export AGENTS_PROJECT_ROOT=<it>` into `$CLAUDE_ENV_FILE`, replacing the pin an earlier `cd` wrote | Re-pins the project root after a `cd` into another project. The hook runs beside the next command, so one started right after the `cd` may still see the old pin. The new project's context is not added: Claude Code gives the model nothing this event prints. Read its `AGENTS.md`, or run `dotagents context`. |
 
-On Windows each event gets a second, PowerShell-native handler (`shell:
+On Windows `SessionStart` gets a second, PowerShell-native handler (`shell:
 "powershell"`) that runs only when Claude Code would find no Git Bash, so a machine
-with Git Bash does not get the context twice. The PowerShell `SessionStart` handler is
-context-only: `$CLAUDE_ENV_FILE` feeds Bash commands only. On other platforms `init`
-removes PowerShell handlers an earlier run wrote.
+with Git Bash does not get the context twice. It is context-only: Claude Code sets no
+`$CLAUDE_ENV_FILE` for a PowerShell hook. On other platforms `init` removes one an
+earlier run wrote.
 
-Claude Code's PowerShell tool never reads `$CLAUDE_ENV_FILE`, so its commands do not
-see the env layers. On Windows, `init --powershell-env-hook` adds a `PreToolUse` hook
+Claude Code's PowerShell tool gets the variables of `$CLAUDE_ENV_FILE` only when every
+line in it is a plain assignment (2.1.296 and later), and never one whose value holds a
+`/` or `\`. dotagents' block extends `PATH` from the shell's own, which is not a plain
+assignment, so PowerShell commands do not see the env layers. On Windows,
+`init --powershell-env-hook` adds a `PreToolUse` hook
 (matched on the `PowerShell` tool) that prepends the `dotagents env` change set to each
 PowerShell call (`env --diff --cache`, so an unchanged environment is not reassembled
 on every call). It states no permission decision, so a call asks, is denied or runs as

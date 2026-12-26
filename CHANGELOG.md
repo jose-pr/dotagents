@@ -37,6 +37,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - An overlay whose environment names a variable that is not a name (`A=B`), or whose manifest names a path
   outside the overlay, is refused with `invalid-reference` when it is applied, not only by `validate`. What a
   refusal quotes from a manifest has control and invisible characters escaped and is cut at 256 characters.
+- Claude Code's `CwdChanged` hook only pins `AGENTS_PROJECT_ROOT`. It also printed the new directory's
+  `AGENTS.md`, which Claude Code (2.1.358) gives to nobody. `init` replaces the old entry and removes its
+  PowerShell twin; `ClaudeAgent.CWD_CHANGED_COMMAND_POWERSHELL` is gone.
 
 ### Added
 
@@ -108,6 +111,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   instead of reporting that the fetch is too large.
 - `tools/cloud-setup.sh` links the project with the private-sync overlay's `private-sync link`. It looked for
   the `link-project` command that overlay no longer has, so a new container's project was left unlinked.
+- Codex's hooks run on Windows. Codex runs `commandWindows` through PowerShell, where the quoted interpreter
+  `init` wrote was a string and not a call, so every run failed and a session got no context. Run
+  `dotagents init -g --agents codex` again: the entries change, so Codex asks once more whether to trust
+  them, and `init` says so.
 - `build-pyz` works on Python before 3.13: `ruamel.yaml` is vendored at 0.19.1, the first release that needs
   no compiled package.
 

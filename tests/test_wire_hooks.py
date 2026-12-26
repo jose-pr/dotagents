@@ -12,6 +12,7 @@ changed.
 """
 
 import json
+import logging
 import os
 import shutil
 import sys
@@ -224,8 +225,9 @@ class TestDualShellSessionHooks:
 
     @pytest.mark.parametrize("windows, per_event", [(True, 2), (False, 1)])
     def test_handlers_per_platform(self, tmp_path, monkeypatch, windows, per_event):
-        """Windows: bash + PowerShell handler per event and the PreToolUse
-        loader. POSIX: the bash handler only -- Claude Code there runs a
+        """Windows: bash + PowerShell handler for SessionStart; CwdChanged only
+        writes `$CLAUDE_ENV_FILE`, which a PowerShell hook does not get. POSIX:
+        the bash handler only -- Claude Code there runs a
         `shell: powershell` entry THROUGH BASH (a syntax error every session,
         measured in WSL). Both branches run on every OS via the `_is_windows`
         seam (`os.name` itself cannot be patched: `pathlib.Path()` dispatches
@@ -235,10 +237,10 @@ class TestDualShellSessionHooks:
         ClaudeAgent().wire_hooks(dest, dry_run=False, logger=None, config_root=root)
 
         hooks = _hooks_of_settings(root)
-        for event in ("SessionStart", "CwdChanged"):
-            assert len(hooks[event]) == per_event, event
+        for event, count in (("SessionStart", per_event), ("CwdChanged", 1)):
+            assert len(hooks[event]) == count, event
             shells = {e["hooks"][0].get("shell") for e in hooks[event]}
-            assert shells == ({None, "powershell"} if windows else {None}), event
+            assert shells == ({None, "powershell"} if count == 2 else {None}), event
         assert "PreToolUse" not in hooks  # the PowerShell env loader is opt-in
 
     def test_posix_retracts_powershell_entries_written_earlier(self, tmp_path, monkeypatch):
@@ -266,6 +268,21 @@ class TestDualShellSessionHooks:
         ClaudeAgent().wire_hooks(dest, dry_run=False, logger=None, config_root=root)
         assert _settings(root).read_text(encoding="utf-8") == before
 
+    @pytest.mark.parametrize("windows", [True, False])
+    def test_the_cwd_changed_handlers_of_earlier_releases_are_replaced(self, tmp_path, monkeypatch, windows):
+        """They printed AGENTS.md, which Claude Code gives to nobody."""
+        monkeypatch.setattr(ClaudeAgent, "_is_windows", staticmethod(lambda: windows))
+        dest, root = _scope_with_skills(tmp_path), tmp_path / "claude"
+        old = [{"hooks": [{"type": "command", "command": "[ -f AGENTS.md ] && cat AGENTS.md || true",
+                           "statusMessage": "dotagents: Checking for AGENTS.md"}]},
+               {"hooks": [{"type": "command", "command": "Get-Content AGENTS.md -Raw", "shell": "powershell",
+                           "statusMessage": "dotagents: Checking for AGENTS.md (PowerShell)"}]},
+               {"hooks": [{"type": "command", "command": "echo mine"}]}]
+        root.mkdir()
+        write_text_lf(_settings(root), json.dumps({"hooks": {"CwdChanged": old}}))
+        ClaudeAgent().wire_hooks(dest, dry_run=False, logger=None, config_root=root)
+        assert _commands(_hooks_of_settings(root)["CwdChanged"]) == ["echo mine", ClaudeAgent.CWD_CHANGED_COMMAND]
+
     def test_the_gate_is_the_real_os_name(self):
         """The seam's default must stay `os.name` -- "is pwsh installed" would
         reintroduce the POSIX failure, since it is Claude Code's handling of
@@ -274,10 +291,9 @@ class TestDualShellSessionHooks:
 
     def test_powershell_variants_are_context_only_not_env(self):
         """The PowerShell SessionStart variant must NOT try to write
-        $CLAUDE_ENV_FILE -- that variable's documented effect is "subsequent
-        BASH commands" regardless of which shell wrote it, so a write from here
-        would feed nothing. The env gap for PowerShell tool calls is covered
-        separately by PRETOOLUSE_POWERSHELL_COMMAND."""
+        $CLAUDE_ENV_FILE: Claude Code does not set it for a PowerShell hook. The
+        env gap for PowerShell tool calls is covered separately by
+        PRETOOLUSE_POWERSHELL_COMMAND."""
         cmd = ClaudeAgent.SESSION_START_COMMAND_POWERSHELL
         assert "CLAUDE_ENV_FILE" not in cmd
         assert "dotagents.cmd" in cmd
@@ -291,14 +307,11 @@ class TestDualShellSessionHooks:
         "No Git Bash" is decided the way Claude decides which shell runs hooks
         (CLAUDE_CODE_GIT_BASH_PATH, the Git install dirs, git's own tree) --
         not `Get-Command bash`, which finds the WSL launcher stub."""
-        for cmd in (
-            ClaudeAgent.SESSION_START_COMMAND_POWERSHELL,
-            ClaudeAgent.CWD_CHANGED_COMMAND_POWERSHELL,
-        ):
-            assert cmd.startswith(ClaudeAgent._PS_NO_BASH)
-            assert "Get-Command bash" not in cmd
-            assert "CLAUDE_CODE_GIT_BASH_PATH" in cmd
-            assert cmd.rstrip().endswith("}")
+        cmd = ClaudeAgent.SESSION_START_COMMAND_POWERSHELL
+        assert cmd.startswith(ClaudeAgent._PS_NO_BASH)
+        assert "Get-Command bash" not in cmd
+        assert "CLAUDE_CODE_GIT_BASH_PATH" in cmd
+        assert cmd.rstrip().endswith("}")
 
     def test_cwd_changed_repins_the_project_root(self):
         """The SessionStart pin is only-if-unset; a `cd` into another project
@@ -323,7 +336,7 @@ class TestDualShellSessionHooks:
             env={**os.environ, "CLAUDE_ENV_FILE": str(env_file)}, capture_output=True, text=True,
         )
         assert proc.returncode == 0, proc.stderr
-        assert "ROOT-AGENTS" in proc.stdout
+        assert proc.stdout == "", "Claude Code gives this event's stdout to nobody"
         pinned = env_file.read_text(encoding="utf-8")
         assert pinned.startswith("export AGENTS_PROJECT_ROOT=")  # %q-quoted
         assert tmp_path.name in pinned
@@ -473,8 +486,7 @@ class TestCodexHooks:
     blocking") -- structurally the same JSON shape as Claude's PowerShell hook."""
 
     def test_wires_session_start_as_a_script_under_the_absolute_interpreter(self, tmp_path):
-        """A shell line broke on native Windows (cmd.exe read `PATH="..."` as its
-        PATH builtin and ran nothing); a bare `python3` may not exist there."""
+        """A POSIX shell line is no PowerShell; a bare `python3` may not exist on Windows."""
         dest, root = tmp_path / "agents", tmp_path / "codex"
         dest.mkdir()
         CodexAgent().wire_hooks(dest, dry_run=False, logger=None, config_root=root)
@@ -485,6 +497,36 @@ class TestCodexHooks:
         assert hook["command"] == command and hook["commandWindows"] == command_windows
         assert Path(sys.executable).as_posix() in command
         assert (root / "hooks" / CodexAgent.SESSION_START_HOOK_SCRIPT).is_file()
+
+    @pytest.mark.skipif(os.name != "nt", reason="commandWindows is run on Windows only")
+    @pytest.mark.parametrize("status", [0, 2])
+    def test_command_windows_runs_in_powershell_and_keeps_the_status(self, tmp_path, status):
+        """Codex runs it through PowerShell, where a quoted path alone is a string, not a call; the
+        status is what blocks a tool call."""
+        import subprocess
+
+        root = tmp_path / "it's codex"
+        (root / "hooks").mkdir(parents=True)
+        (root / "hooks" / "probe.py").write_text(
+            "import sys; print('RAN', sys.stdin.read()); sys.exit(%d)" % status, encoding="utf-8")
+        _command, windows = CodexAgent.hook_commands(root, "probe.py")
+        done = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", windows],
+                              input="payload", capture_output=True, text=True)
+        assert (done.returncode, done.stdout.split()) == (status, ["RAN", "payload"]), done.stderr
+
+    def test_a_changed_entry_says_codex_will_ask_for_trust_again(self, tmp_path, caplog):
+        dest, root = tmp_path / "agents", tmp_path / "codex"
+        dest.mkdir()
+        logger = logging.getLogger("codex-trust")
+        CodexAgent().wire_hooks(dest, dry_run=False, logger=logger, config_root=root)
+        assert "trust" not in caplog.text, "nothing was trusted before the first entry"
+        path = root / "hooks.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["hooks"]["SessionStart"][0]["hooks"][0]["commandWindows"] = '"python.exe" "x.py"'
+        write_text_lf(path, json.dumps(data))
+        CodexAgent().wire_hooks(dest, dry_run=False, logger=logger, config_root=root)
+        assert "SessionStart" in caplog.text and "trust it again" in caplog.text
+        assert "PreToolUse hook entry" not in caplog.text
 
     def test_session_start_script_runs_context_for_codex(self, tmp_path, monkeypatch):
         """End to end, with a stub `dotagents` in the store's bin: the script

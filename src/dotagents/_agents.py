@@ -554,8 +554,9 @@ class ClaudeAgent(Agent):
         '"$d" context'
     )
     # On `cd` into another project: re-pin AGENTS_PROJECT_ROOT for the rest of
-    # the session (the SessionStart pin is only-if-unset), then show that
-    # project's root AGENTS.md. `pwd -W` is Git Bash's Windows-native form
+    # the session (the SessionStart pin is only-if-unset). It prints nothing:
+    # Claude Code gives the model neither this event's stdout nor its
+    # `additionalContext`. `pwd -W` is Git Bash's Windows-native form
     # (`C:/...`) -- a `/c/...` MSYS path would be misread by the Windows Python
     # that runs `dotagents`; elsewhere `pwd -W` fails and plain `pwd` is used.
     # `%q` quotes the path for the bash that sources the file: a `'` in a
@@ -576,23 +577,24 @@ class ClaudeAgent(Agent):
         'done < "$CLAUDE_ENV_FILE"; fi; '
         '{ for line in ${kept[@]+"${kept[@]}"}; do printf \'%s\\n\' "$line"; done; '
         "printf 'export AGENTS_PROJECT_ROOT=%q\\n' \"$(pwd -W 2>/dev/null || pwd)\"; "
-        '} > "$CLAUDE_ENV_FILE"; fi; '
-        "[ -f AGENTS.md ] && cat AGENTS.md || true"
+        '} > "$CLAUDE_ENV_FILE"; fi'
     )
+    CWD_CHANGED_STATUS = "Pinning the project"
+    #: The label (and, with " (PowerShell)", the second handler) of earlier releases, removed by `init`.
+    _OLD_CWD_CHANGED_STATUS = "Checking for AGENTS.md"
 
     # Windows without Git Bash: hooks.md's `shell` field "defaults to bash, or
     # to powershell on Windows when Git Bash isn't installed", so the bash
     # commands above would be fed to PowerShell and fail to parse. Hence a
-    # SECOND handler per event with explicit `shell: "powershell"` and
+    # SECOND SessionStart handler with explicit `shell: "powershell"` and
     # PowerShell-native syntax. Every handler in a matched group runs, so the
     # PowerShell variant SELECTS ITSELF: it runs only when Claude Code would
     # find no Git Bash, or a box with both would inject the context twice.
     #
-    # The PowerShell variant is CONTEXT-ONLY: `$CLAUDE_ENV_FILE` only affects
-    # subsequent Bash commands, whichever shell wrote it, and PowerShell tool
-    # calls never read it. The PowerShell env gap is covered separately by
-    # PRETOOLUSE_POWERSHELL_COMMAND below, which works with or without Git
-    # Bash present.
+    # The PowerShell variant is CONTEXT-ONLY: Claude Code sets no
+    # `$CLAUDE_ENV_FILE` for a `shell: "powershell"` hook. The PowerShell env
+    # gap is covered separately by PRETOOLUSE_POWERSHELL_COMMAND below, which
+    # works with or without Git Bash present.
     #
     # The store is `$env:AGENTS_HOME` when set, `$HOME\.agents` otherwise, and
     # the project's own `.agents\bin` wins when present -- the same resolution
@@ -617,12 +619,11 @@ class ClaudeAgent(Agent):
         r'else { $null }'
     )
     SESSION_START_COMMAND_POWERSHELL = _PS_NO_BASH + _PS_DOTAGENTS + r'; if ($d) { & $d context } }'
-    CWD_CHANGED_COMMAND_POWERSHELL = (
-        _PS_NO_BASH + r'if (Test-Path AGENTS.md) { Get-Content AGENTS.md -Raw } }'
-    )
 
-    # PowerShell tool gap (Windows only): $CLAUDE_ENV_FILE affects Bash tool
-    # calls only, so the SessionStart hook never reaches PowerShell tool calls.
+    # PowerShell tool gap (Windows only): Claude Code gives a PowerShell tool
+    # call the variables of $CLAUDE_ENV_FILE only when every line there is a
+    # plain assignment, and none whose value holds `/` or `\`. The SessionStart
+    # block extends PATH from the shell's own, so a PowerShell call gets nothing.
     # Closed via a PreToolUse hook (no matcher -- fires for every tool) that,
     # for a PowerShell call specifically, prepends a guarded env-loader to that
     # call's OWN command via `updatedInput`. It states no `permissionDecision`:
@@ -708,12 +709,13 @@ class ClaudeAgent(Agent):
             hooks = {}
         changed = False
 
-        # Per event, a bash-syntax handler -- and on WINDOWS a second,
-        # PowerShell-native one (`shell: powershell`) that selects itself only
-        # when `bash` is absent (see the constants above). On POSIX Claude Code
-        # runs a `shell: powershell` entry through bash regardless, so the gate
-        # is the OS, never "is pwsh installed", and the PowerShell entries are
-        # RETRACTED there so an existing install converges on the next `init`.
+        # Per event, a bash-syntax handler -- and for SessionStart on WINDOWS a
+        # second, PowerShell-native one (`shell: powershell`) that selects itself
+        # only when `bash` is absent (see the constants above). On POSIX Claude
+        # Code runs a `shell: powershell` entry through bash regardless, so the
+        # gate is the OS, never "is pwsh installed". A PowerShell entry that is
+        # not wanted is RETRACTED, so an existing install converges on the next
+        # `init`.
         # Each `merge_hook`/`remove_hook` is keyed by its own `status_message`,
         # so the variants never collide with each other's identity.
         windows = self._is_windows()
@@ -721,12 +723,16 @@ class ClaudeAgent(Agent):
             ("SessionStart", hooks.get("SessionStart"), self.SESSION_START_COMMAND,
              self.SESSION_START_COMMAND_POWERSHELL, "Loading agent context"),
             ("CwdChanged", hooks.get("CwdChanged"), self.CWD_CHANGED_COMMAND,
-             self.CWD_CHANGED_COMMAND_POWERSHELL, "Checking for AGENTS.md"),
+             None, self.CWD_CHANGED_STATUS),
         )
         for event, existing, bash_command, ps_command, status in events:
+            if event == "CwdChanged":
+                for old in (self._OLD_CWD_CHANGED_STATUS, self._OLD_CWD_CHANGED_STATUS + " (PowerShell)"):
+                    existing, c = _hooks.remove_hook(existing, old)
+                    changed |= c
             entries, c = _hooks.merge_hook(existing, bash_command, status_message=status)
             changed |= c
-            if windows:
+            if windows and ps_command:
                 entries, c = _hooks.merge_hook(
                     entries, ps_command, status_message=status + " (PowerShell)", shell="powershell",
                 )
@@ -1052,11 +1058,10 @@ class CodexAgent(Agent):
     # Same PATH prefix as Claude's hook, for the same reason: `<scope>/bin/`
     # holds the wrapper `init` wrote.
     # SessionStart is a SCRIPT (`sessionstart_codex_context.py`), not a shell
-    # line: Codex runs hook commands through the platform shell, and on native
-    # Windows that is cmd.exe, which read `PATH="..." dotagents context` as its
-    # own PATH builtin and ran nothing. Both hooks run under the absolute
-    # interpreter `init` ran with -- a bare `python`/`python3` may be missing or
-    # the Microsoft Store alias stub.
+    # line: Codex runs hook commands through the platform shell, which on native
+    # Windows is PowerShell. Both hooks run under the absolute interpreter
+    # `init` ran with -- a bare `python`/`python3` may be missing or the
+    # Microsoft Store alias stub.
     SESSION_START_HOOK_SCRIPT = "sessionstart_codex_context.py"
 
     # PreToolUse gives Codex the LIVE env half SessionStart cannot: its
@@ -1141,6 +1146,8 @@ class CodexAgent(Agent):
             status_message="Loading agent context",
             command_windows=ss_command_windows,
         )
+        if ss_changed and _hooks.has_hook(hooks.get("SessionStart"), "Loading agent context") and not dry_run:
+            self._warn_trust(logger, "SessionStart")
         hooks["SessionStart"] = session_start
 
         pt_command, pt_command_windows = self.hook_commands(root, self.PRETOOLUSE_HOOK_SCRIPT)
@@ -1151,6 +1158,8 @@ class CodexAgent(Agent):
             status_message="Loading agent env",
             command_windows=pt_command_windows,
         )
+        if pt_changed and _hooks.has_hook(hooks.get("PreToolUse"), "Loading agent env") and not dry_run:
+            self._warn_trust(logger, "PreToolUse")
         hooks["PreToolUse"] = pretooluse
 
         if not (ss_changed or pt_changed or script_changed):
@@ -1222,15 +1231,10 @@ class CodexAgent(Agent):
                                        _overlay_hooks.sh_quote(script.as_posix()), args)
             windows = "& %s -I %s %s; exit $LASTEXITCODE" % (_overlay_hooks.ps_quote(str(python)),
                                                             _overlay_hooks.ps_quote(str(script)), args)
-            before = [h for e in (existing if isinstance(existing, list) else []) if isinstance(e, dict)
-                      for h in (e.get("hooks") or []) if isinstance(h, dict)
-                      and h.get("statusMessage") == _hooks.STATUS_PREFIX + status]
             entries, c = _hooks.merge_hook(existing, command, status_message=status, command_windows=windows,
                                            timeout=timeout)
-            if c and before and logger and not dry_run:
-                logger.warning("the Codex %s hook entry for overlay hooks changed: Codex will ask you to trust "
-                               "it again (review it in Codex before answering) -- until then it does not run",
-                               native)
+            if c and _hooks.has_hook(existing, status) and not dry_run:
+                self._warn_trust(logger, native, " for overlay hooks")
             changed |= c
             hooks[native] = entries
         if not (changed or script_changed):
@@ -1245,16 +1249,28 @@ class CodexAgent(Agent):
             logger.info("wired overlay hooks (%s): %s", ", ".join(sorted(wanted)) or "none", hooks_path)
 
     @staticmethod
+    def _warn_trust(logger, event: str, what: str = "") -> None:
+        """Codex trusts a hook by a hash of its entry, so one that changed stops running until the
+        user has answered Codex's own prompt."""
+        if logger:
+            logger.warning("the Codex %s hook entry%s changed: Codex will ask you to trust it again "
+                           "(review it in Codex before answering) -- until then it does not run", event, what)
+
+    @staticmethod
     def hook_commands(root: Path, script_name: str) -> "tuple[str, str]":
         """``(command, commandWindows)`` running the deployed ``script_name``
-        under the absolute interpreter running ``init``."""
+        under the absolute interpreter running ``init``. Codex gives ``commandWindows`` to PowerShell,
+        where a quoted path is a string unless `&` calls it, and the script's status is lost
+        unless it is passed on."""
         import sys
+
+        from dotagents._overlay_hooks import ps_quote
 
         script = (Path(root) / "hooks" / script_name).resolve()
         python = Path(sys.executable)
         return (
             '"%s" "%s"' % (python.as_posix(), script.as_posix()),
-            '"%s" "%s"' % (python, script),
+            "& %s %s; exit $LASTEXITCODE" % (ps_quote(str(python)), ps_quote(str(script))),
         )
 
 

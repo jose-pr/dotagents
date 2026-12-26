@@ -82,7 +82,6 @@ def _project_with_stub(tmp_path):
 class TestPowerShellHandlers:
     @pytest.mark.parametrize("name", [
         "SESSION_START_COMMAND_POWERSHELL",
-        "CWD_CHANGED_COMMAND_POWERSHELL",
         "PRETOOLUSE_POWERSHELL_COMMAND",
     ])
     def test_every_handler_parses(self, name, tmp_path):

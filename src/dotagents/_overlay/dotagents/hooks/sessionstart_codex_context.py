@@ -3,10 +3,9 @@
 
 Codex adds a SessionStart hook's plain stdout "as extra developer context"
 (learn.chatgpt.com/docs/hooks). A Python script rather than a shell line:
-Codex runs a hook command through the platform shell, and on native Windows
-that is cmd.exe, which reads a POSIX `PATH="..." dotagents context` as its own
-PATH builtin and runs nothing. `init` wires this script with the absolute
-interpreter that ran it, so no shell syntax is involved anywhere.
+Codex runs a hook command through the platform shell, which on native Windows
+is PowerShell. `init` wires this script with the absolute interpreter that ran
+it, so the command is one call in either shell.
 
 `dotagents` is found the way the Antigravity hook finds it: the store's `bin`
 (`$AGENTS_HOME`, else `~/.agents`), and nowhere else (not the project's, nor PATH's: both

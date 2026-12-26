@@ -119,6 +119,11 @@ def _has_status(entry: Any, status_message: str) -> bool:
     return any(_labelled_ours(h, status_message) for h in nested)
 
 
+def has_hook(existing: Any, status_message: str) -> bool:
+    """True if ``existing``, an event's list, holds our hook of that label."""
+    return isinstance(existing, list) and any(_has_status(entry, status_message) for entry in existing)
+
+
 def _is_ours(entry: Any, command: str) -> bool:
     """True if `entry` is a well-formed matcher-object containing our command."""
     if not isinstance(entry, dict):

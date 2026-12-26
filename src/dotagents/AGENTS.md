@@ -824,13 +824,13 @@ API:
     the project root's and every ancestor's `CLAUDE.md` / `CLAUDE.local.md` /
     `.claude/CLAUDE.md`, plus each `AGENTS.md` Claude reads as a fallback;
     `wire_hooks` links each `<store>/skills/<name>` into `<config>/skills/<name>`
-    and merges `SessionStart` + `CwdChanged` (bash; plus `shell: "powershell"`
-    variants on Windows that run only without Git Bash, removed elsewhere) into
+    and merges `SessionStart` + `CwdChanged` (bash; plus a `shell: "powershell"`
+    `SessionStart` on Windows that runs only without Git Bash, removed elsewhere) into
     `settings.json` (user) or `<project>/.claude/settings.local.json`, and with
     `powershell_env_hook = True` (Windows) a `PreToolUse` hook matched on
     `PowerShell` (`PRETOOLUSE_STATUS`). Command constants: `SESSION_START_COMMAND`,
-    `CWD_CHANGED_COMMAND`, `SESSION_START_COMMAND_POWERSHELL`,
-    `CWD_CHANGED_COMMAND_POWERSHELL`, `PRETOOLUSE_POWERSHELL_COMMAND`;
+    `CWD_CHANGED_COMMAND` (labelled `CWD_CHANGED_STATUS`), `SESSION_START_COMMAND_POWERSHELL`,
+    `PRETOOLUSE_POWERSHELL_COMMAND`;
     `ENTRY_FILES`. `launch_context_args` → `--append-system-prompt-file <file>`.
   - `CodexAgent` (`codex`: `codex`, `AGENTS.md`, `codex`, any `CODEX_SANDBOX*`) —
     user scope only: deploys `SESSION_START_HOOK_SCRIPT` and
@@ -839,7 +839,8 @@ API:
     `remove_env_block(*, dry_run, logger, config_root=None)` deletes the old
     `ENV_BLOCK_BEGIN` / `ENV_BLOCK_END` block from `config.toml`.
     `CodexAgent.hook_commands(root, script_name) -> tuple[str, str]` —
-    `(command, commandWindows)` running the script under `sys.executable`.
+    `(command, commandWindows)` running the script under `sys.executable`; the second is
+    PowerShell. An entry that changes is warned about: Codex asks for trust again.
   - `AntigravityAgent` (`antigravity`: `antigravity`, `.agents/rules/dotagents.md`,
     no CLI, never detected) — user scope only: deploys
     `PREINVOCATION_HOOK_SCRIPT` into `~/.gemini/config/hooks/` and merges a
@@ -1041,6 +1042,7 @@ objects `{"matcher"?: str, "hooks": [{"type": "command", "command": str, ...}]}`
   command running dotagents) is refreshed in place, keeping keys the user added;
   duplicates dropped; foreign and malformed entries kept verbatim; a foreign hook
   sharing an entry with ours keeps the entry, ours moves out. Never raises.
+- `has_hook(existing, status_message) -> bool` — an event's list holds ours.
 - `remove_hook(existing, status_message) -> tuple[list, bool]` — drop ours;
   entries left empty are dropped.
 - `load_settings(path) -> dict` — `{}` when missing or empty; invalid JSON raises
