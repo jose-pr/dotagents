@@ -112,6 +112,16 @@ def _excluded(components: "Sequence[bytes]", directory: bool) -> bool:
     )
 
 
+def _leaves_root(components: "Sequence[bytes]") -> bool:
+    """Whether unpacking an entry could write outside the folder: a part that is empty, ``.`` or
+    ``..``, or a drive. A backslash separates too, as it does on Windows."""
+    parts = b"/".join(components).replace(b"\\", b"/").split(b"/")
+    return bool(components) and (
+        any(part in (b"", b".", b"..") for part in parts)
+        or (parts[0][1:2] == b":" and parts[0][:1].isalpha())
+    )
+
+
 def _member_path(components: "Sequence[bytes]") -> str:
     try:
         names = [c.decode("utf-8") for c in components]
@@ -142,7 +152,9 @@ def digest_entries(entries: "Iterable[Tuple[Sequence[bytes], TreeEntry]]") -> Tr
     """The digest of abstract entries, each a path as its components (raw name bytes) and a
     ``TreeEntry``; order does not matter.
 
-    An excluded name, and what is inside an excluded directory, is skipped. A symbolic link is
+    An entry of any kind whose path leaves the root (``..``, ``.``, an empty part, a drive) is
+    ``Class.INVALID_NAME``. A directory, and past that an excluded name and what is inside an
+    excluded directory, is skipped. A symbolic link is
     ``Class.SYMLINK``, a special file ``Class.SPECIAL_FILE``, a name that is not UTF-8
     ``Class.NON_UTF8_NAME``, a path that is no relative path ``Class.INVALID_NAME``, two paths
     equal under ASCII case ``Class.CASE_COLLISION`` and one path twice ``Class.DUPLICATE_MEMBER``.
@@ -150,6 +162,8 @@ def digest_entries(entries: "Iterable[Tuple[Sequence[bytes], TreeEntry]]") -> Tr
     found: "Dict[str, Digest]" = {}
     for components, entry in entries:
         directory = entry.kind is EntryKind.DIRECTORY
+        if _leaves_root(components):
+            raise Error(Class.INVALID_NAME, _shown(components))
         if directory or _excluded(components, directory):
             continue
         if entry.kind is EntryKind.SYMLINK:

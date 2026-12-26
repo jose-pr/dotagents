@@ -8,7 +8,17 @@ from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Seque
 from ._data import Document
 from ._defaults import context_of, rules_of, skill_entries
 from ._delivery import Delivery, bundled_held, elsewhere_held
-from ._env import Environment, Facts, NonDefaultSetting, apply_overlay
+from ._env import (
+    Environment,
+    Facts,
+    NonDefaultId,
+    NonDefaultSetting,
+    _apply_mapping,
+    _strings,
+    apply_overlay,
+    is_reference,
+    reference_name,
+)
 from ._errors import Class, Error
 from ._hooks import Decision, HookEvent, HookReport, HookRun, HookScope, fire_event
 from ._names import normalize_name, root_variable, state_variable
@@ -25,7 +35,9 @@ __all__ = [
     "hook_order",
     "process_environment",
     "resolve",
+    "server_environment",
     "ComposedEnvironment",
+    "ServerEnvironment",
 ]
 
 _NO_TREE = OverlayTree()
@@ -355,3 +367,65 @@ def process_environment(
     )
     _own_variables(env, next(facts for _manifest, facts in active if facts.identity == identity))
     return env
+
+
+@dataclasses.dataclass
+class ServerEnvironment:
+    """The environment one stdio MCP server starts with.
+
+    ``env`` is all of it, ``names`` the variables the server's own ``env_passthrough`` and ``env``
+    set in it (what a consumer hands on when an agent starts the server), ``ungranted`` the
+    references not granted, sorted (``secret:<name>`` or ``<provider>:<key>``), and
+    ``non_defaults`` what is reported, sorted, each once. ``repr`` holds names, never a value.
+    """
+
+    env: Environment
+    names: List[str]
+    ungranted: List[str]
+    non_defaults: List[NonDefaultSetting]
+
+
+def server_environment(
+    session: Environment, manifest: Document, facts: Facts, server: str
+) -> ServerEnvironment:
+    """The environment the stdio MCP server named ``server`` of one overlay starts with.
+
+    ``session`` is the session's environment once every overlay applied, as
+    ``composed_environment`` builds it, and is left alone; ``manifest`` and ``facts`` are the
+    server's overlay's. Over the session's come the overlay's ``AOS_OVERLAY_*`` variables, the
+    granted variables of ``env_passthrough`` that ``facts.host_env`` holds, which no placeholder
+    may read, then ``env``, whose text is substituted against all of those and never against
+    another entry. The process's own environment is not read.
+
+    Raises ``unresolved-reference`` naming the server when the overlay declares no stdio server of
+    that name, and otherwise what an entry of ``env`` raises, naming its variable: that server does
+    not start.
+    """
+    mcp = manifest.get("mcp")
+    servers = mcp.get("servers") if isinstance(mcp, dict) else None
+    for entry in servers if isinstance(servers, list) else ():
+        if isinstance(entry, dict) and entry.get("name") == server and entry.get("transport") == "stdio":
+            break
+    else:
+        raise Error(Class.UNRESOLVED_REFERENCE, server)
+    env = session.copy()
+    _own_variables(env, facts)
+    host = Environment(facts.host_env, env.windows)
+    names: "List[str]" = []
+    ungranted: "Set[str]" = set()
+    non_defaults: "List[NonDefaultSetting]" = []
+    for name in _strings(entry, "env_passthrough"):
+        value = host.get(name)
+        if name not in facts.grants.get("env", []):
+            ungranted.add("env:" + name)
+        elif value is not None:
+            env.set(name, value, True)
+            names.append(name)
+            non_defaults.append(NonDefaultSetting(NonDefaultId.ENV_PASSTHROUGH, name))
+    declared = entry.get("env")
+    mapping = declared if isinstance(declared, dict) else {}
+    for reference in mapping.values():
+        if is_reference(reference) and not facts.granted(reference):
+            ungranted.add(reference_name(reference))
+    names.extend(_apply_mapping(env, mapping, facts, facts.root, non_defaults))
+    return ServerEnvironment(env, list(dict.fromkeys(names)), sorted(ungranted), sorted(set(non_defaults)))

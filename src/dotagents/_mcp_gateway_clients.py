@@ -38,7 +38,6 @@ class _StdioClient:
 
     def start(self):
         session, secret = self.spec.session_env(dict(os.environ))
-        self.spec.resolved.extend(value for name, value in session.items() if name in secret)
         try:
             env, ungranted = self.spec.server_env(session, dict(os.environ), secret)
         except _aos.Refused as refused:

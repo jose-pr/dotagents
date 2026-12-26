@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   extras, versions, marker and SHA-256 hashes, or a comment. In a lock every package needs a SHA-256 hash.
   A version in parentheses (`name (>=1)`) is refused too: write `name>=1`. Run `dotagents overlays sync` after
   upgrading: it checks the files of your overlays again, and names the line it refuses. The vendored `coqui_aos`
-  moves to coqui-aos 5bf65cf.
+  moves to coqui-aos 2917349.
 
 ### Changed
 

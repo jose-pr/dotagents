@@ -334,9 +334,13 @@ def read_dotenv(data: bytes, env: Environment) -> "List[Tuple[str, str]]":
 
 def _apply_mapping(
     env: Environment, mapping: Document, facts: Facts, root: str, non_defaults: "List[NonDefaultSetting]"
-) -> None:
+) -> "List[str]":
+    """Apply an ``env`` mapping and return the names it set."""
     before = env.copy()
+    done: "List[str]" = []
     for name, entry in mapping.items():
+        if not is_variable_name(name):
+            raise Error(Class.INVALID_REFERENCE, name)
         if is_reserved_variable(name):
             raise Error(Class.RESERVED_VARIABLE, name)
         if isinstance(entry, str):
@@ -350,6 +354,8 @@ def _apply_mapping(
             # Mapping order carries no meaning, so no entry sees another of the same mapping.
             value = before._substitute(entry["value"], name)
         elif isinstance(entry.get("path"), str):
+            if not valid_relative_path(entry["path"]):
+                raise Error(Class.INVALID_REFERENCE, entry["path"])
             value = resolve_path(root, entry["path"], env.windows)
         else:
             resolved = facts.secret(entry)
@@ -365,6 +371,8 @@ def _apply_mapping(
         if is_sensitive_variable(name):
             non_defaults.append(NonDefaultSetting(NonDefaultId.ENV_SENSITIVE, name))
         env.set(name, value, secret)
+        done.append(name)
+    return done
 
 
 def _apply_paths(

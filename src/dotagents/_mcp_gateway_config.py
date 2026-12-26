@@ -97,48 +97,50 @@ class _ServerSpec:
         keep = {fold(name) for name in assigned.union(BASE_ENV)}
         return {name: value for name, value in full.items() if fold(name) in keep}, secret
 
+    def _facts(self, session, host_env, windows):
+        """What ``coqui_aos`` needs to know of the overlay for this server. Only the references its
+        ``env`` names are read from the store, and only the granted ones."""
+        secrets, files = {}, {}
+        for entry in self.env.values():
+            if not _aos.is_reference(entry) or not self.secrets.granted(entry):
+                continue
+            if "secret" in entry:
+                target, key, value = secrets, entry["secret"], self.secrets.named(entry["secret"])
+            elif entry["provider"] == "file" and _aos.valid_relpath(entry["key"]):
+                target, key, value = files, entry["key"], self.secrets.read_file(entry["key"])
+            else:
+                continue
+            if value is not None:
+                target[key] = value
+        return coqui_aos.Facts(
+            os="windows" if windows else _aos.current_os(), root=str(self.root or ""), identity=self.overlay,
+            state=session.get("AOS_OVERLAY_STATE"), host_env=dict(host_env or {}),
+            grants={provider: sorted(keys) for provider, keys in self.secrets.grants.items()},
+            secrets=secrets, secret_files=files, providers=sorted(self.secrets.providers),
+            provider_values=self.secrets.provider_values)
+
     def server_env(self, session, host_env=None, secret=(), windows=None):
         """The whole environment the server starts with, and the references and variables not
-        granted (``<provider>:<key>``): ``session`` (whose ``secret`` variables no text reads), the
-        overlay's ``AOS_OVERLAY_ROOT`` and ``AOS_OVERLAY_NAME``, the granted ``env_passthrough``
-        variables of ``host_env``, and the ``env`` values, whose text reads all of these and not
-        each other. Raises :class:`_aos.Refused` naming the variable."""
+        granted (``<provider>:<key>``), as ``coqui_aos.server_environment`` answers over
+        ``session``, whose ``secret`` variables no text reads. Raises :class:`_aos.Refused` naming
+        the variable."""
         windows = os.name == "nt" if windows is None else windows
-        host = _aos.Environment(host_env or {}, windows)
-        before = _aos.Environment(session, windows, secret=secret)
-        before.set("AOS_OVERLAY_NAME", _aos.normalize_name(self.overlay))
-        if self.root is not None:
-            before.set("AOS_OVERLAY_ROOT", str(self.root))
-        ungranted = set()
-        for name in self.env_passthrough:
-            if not self.granted(name):
-                ungranted.add("env:" + name)
-                continue
-            value = host.get(name)
-            if value is not None:
-                self.resolved.append(value)
-                before.set(name, value, secret=True)
-        out = _aos.Environment(before.values, windows)
-        for var, value in self.env.items():
-            if isinstance(value, str) or "value" in value:
-                text = value if isinstance(value, str) else value["value"]
-                try:
-                    out.set(var, _aos.substitute(text, before.lookup))
-                except coqui_aos.Error as error:
-                    raise _aos.Refused(error.class_.value, var)
-            elif "path" in value:
-                out.set(var, _aos.resolve_path(str(self.root), value["path"], windows))
-            else:
-                resolved = self.secrets.resolve(value)
-                if not self.secrets.granted(value):
-                    ungranted.add(_aos.reference_name(value))
-                if resolved is None:
-                    if value.get("optional"):
-                        continue
-                    raise _aos.Refused("unresolved-reference", var, _aos.reference_name(value))
-                self.resolved.append(resolved)
-                out.set(var, resolved)
-        return out.values, sorted(ungranted)
+        fold = str.upper if windows else str
+        hidden = {fold(name) for name in secret}
+        before = coqui_aos.Environment(None, windows)
+        for name, value in session.items():
+            before.set(name, value, fold(name) in hidden)
+        manifest = {"mcp": {"servers": [{"name": self.name, "transport": "stdio", "env": self.env,
+                                         "env_passthrough": self.env_passthrough}]}}
+        try:
+            found = coqui_aos.server_environment(before, manifest, self._facts(session, host_env, windows), self.name)
+        except coqui_aos.Error as error:
+            entry = self.env.get(error.subject)
+            named = _aos.reference_name(entry) if _aos.is_reference(entry) else ""
+            raise _aos.Refused(error.class_.value, error.subject, named)
+        env = found.env.values()
+        self.resolved.extend(value for name, value in env.items() if found.env.is_secret(name))
+        return env, found.ungranted
 
     def prefix(self, name=None, template=None):
         namespace = name or self.name

@@ -273,6 +273,32 @@ def test_an_mcp_servers_ungranted_passthrough_is_named_and_not_passed(store, mon
     assert "SHELL_TOKEN" not in env and "env:SHELL_TOKEN" in caplog.text and "hidden" not in caplog.text
 
 
+def test_an_mcp_server_gets_a_granted_secret_and_no_message_shows_it(store, monkeypatch, tmp_path):
+    from dotagents import _mcp_gateway_clients, _mcp_gateway_config
+
+    _probe_server(store, "tool", "env_passthrough = ['SHELL_TOKEN']\nenv = { FROM_FILE = "
+                  "{ provider = 'file', key = 'key.txt' }, OTHER = { provider = 'file', key = 'no.txt', optional = true } }\n")
+    _write(store / "dotagents.toml", 'secrets_dir = "%s"\n[overlays.tool]\ngrants = { env = ["SHELL_TOKEN"], '
+           'file = ["key.txt"] }\n' % (tmp_path / "private").as_posix())
+    _write(tmp_path / "private" / "key.txt", "file-value\n")
+    monkeypatch.setenv("SHELL_TOKEN", "shell-value")
+    env, _error = _started_env(store, monkeypatch)
+    assert env["SHELL_TOKEN"] == "shell-value" and env["FROM_FILE"] == "file-value" and "OTHER" not in env
+    spec = next(s for s in _mcp_gateway_config.discover(Scope("user", store)) if s.overlay == "tool")
+    session, secret = spec.session_env(dict(os.environ))
+    _env_got, ungranted = spec.server_env(session, dict(os.environ), secret)
+    assert ungranted == ["file:no.txt"]
+    monkeypatch.delenv("SHELL_TOKEN")
+    shown = _mcp_gateway_clients._server_error(RuntimeError("bad file-value and shell-value"), spec)
+    assert shown == "bad [redacted] and [redacted]"
+
+
+def test_an_mcp_servers_required_reference_is_named_when_it_is_not_granted(store, monkeypatch):
+    _probe_server(store, "tool", "env = { KEY = { secret = 'api' } }\n")
+    env, error = _started_env(store, monkeypatch)
+    assert env == {} and "unresolved-reference: KEY (secret:api)" in str(error)
+
+
 def test_an_mcp_servers_env_error_names_the_variable(store, monkeypatch):
     _probe_server(store, "tool", "env = { MODE = '${NOPE}' }\n")
     env, error = _started_env(store, monkeypatch)
