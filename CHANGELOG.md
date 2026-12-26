@@ -41,6 +41,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `AGENTS.md`, which Claude Code (2.1.358) gives to nobody. `init` replaces the old entry and removes its
   PowerShell twin; `ClaudeAgent.CWD_CHANGED_COMMAND_POWERSHELL` is gone.
 
+- A stdio MCP server an overlay declares starts with the environment the active overlays build (their `env`, env
+  files, env scripts, paths and root variables), and the text of its own `env` reads it. It got six variables and
+  its overlay's root before. Your own shell's variables still reach it only through a grant and `env_passthrough`,
+  and one that is not granted is now named in a warning. Set in `overlay.cfg`, nothing else has to change.
+
 ### Added
 
 - `AGENTS_HOST=dotagents` is stamped with the rest of the identity (`AGENTS_HARNESS`, `AGENTS_VENDOR`, `AGENT`, `AGENTS_MODEL`),

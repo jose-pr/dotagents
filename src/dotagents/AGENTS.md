@@ -85,8 +85,12 @@ The same server forwards the tools of the MCP servers active overlays declare in
   (exit 2, the reason on stderr).
 - Overlay servers start on the first `tools/list`; one that fails to start, or a tool
   whose name collides with one already listed, is left out with a warning.
-- A stdio server's environment is `PATH`, `HOME`, `USERPROFILE`, `SYSTEMROOT`,
-  `TEMP`, `TMP`, the variables named in `env_passthrough`, then `env`. An HTTP
+- A stdio server's environment is what the active overlays set, in composition order,
+  over `_mcp_gateway_config.BASE_ENV` of the gateway's own (`PATH`, `HOME`, `USERPROFILE`,
+  `SYSTEMROOT`, `TEMP`, `TMP`, `AGENTS_HOME`, `AGENTS_PROJECT_ROOT`, `AGENTS_HARNESS`, `AGENT`), its
+  overlay's `AOS_OVERLAY_*`, the granted `env_passthrough` variables, then `env`. Any other
+  variable the gateway holds is left out: only a grant passes it. The stores' own env files and
+  `pre-env` hooks do not reach a server. An HTTP
   server's credentials come only from the variables `headers_env` names.
 - Streamable HTTP needs the `mcp-http` extra (`syshttp`).
 - `dotagents.mcp.refresh` re-reads the declarations, closes every connection and
@@ -380,12 +384,13 @@ returns the exit code.
 - `_mcp_gateway_config.discover(scope) -> list` — the validated server declarations
   of the scope's active overlays; raises `GatewayConfigError` (a `ValueError`) on
   the first invalid one, or on a `[[mcp.skills]]` entry without
-  `skills/<name>/SKILL.md`.
+  `skills/<name>/SKILL.md`. `BASE_ENV` names the gateway's own variables a stdio
+  server gets.
 - `_mcp_gateway_clients` — the stdio and Streamable HTTP clients; private. A
   stdio server's text `env` values are substituted against what it receives (the
-  gateway's base variables, its granted `env_passthrough`, which no placeholder
-  reads, its root variable, `AOS_OVERLAY_ROOT` and `AOS_OVERLAY_NAME`), the
-  entries not seeing each other.
+  session's environment above, its granted `env_passthrough` and any secret an
+  overlay set, which no placeholder reads, `AOS_OVERLAY_ROOT` and
+  `AOS_OVERLAY_NAME`), the entries not seeing each other.
 
 ## `dotagents._scope`
 
@@ -722,12 +727,13 @@ API:
   then declared), `get_overlay_roots(scope)` (the dirs of `scope.overlays`),
   `resolve_env_files(scope) -> list[tuple[str, Path, Optional[Path]]]` (pre tier
   then main tier, stores only, as `Scope.paths` tuples).
-- `overlay_process_env(scope, overlay, *, base_env=None, logger=None) ->
+- `overlay_process_env(scope, overlay, *, base_env=None, secret=None, assigned=None, logger=None) ->
   Optional[dict]` — the session's environment for a process one overlay runs (its
   setup, a server, a hook): the base, `AGENTS_HOME` / `AGENTS_PYTHON` /
   `PYTHONPYCACHEPREFIX`, every active overlay's root and state variable, every active
   overlay's declarations stacked in composition order, `AOS_OVERLAY_ROOT` / `_NAME` /
-  `_STATE` of this overlay; None when its own declarations cannot be applied.
+  `_STATE` of this overlay; None when its own declarations cannot be applied. The
+  sets `secret` and `assigned` gain the names that hold a secret and those it set.
 - `apply_proxy_model(osenv) -> dict[str, str]` — the proxy changes described above.
 - `ENV_CACHE_TTL = 300.0` (seconds). `env_cache_key(scope, base_env, *parts) -> str`
   — a digest of what an assembly reads without running it: roots, cwd, interpreter,

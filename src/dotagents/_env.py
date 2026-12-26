@@ -1099,7 +1099,7 @@ def _run_env_script(overlay, script: "dict", own: "_aos.Environment", ctx: "_aos
 
 def _apply_declarations(overlay, osenv: "dict[str, str]", own_base: "dict[str, str]", *, python: str,
                         logger, base_path: "Optional[str]" = None, host_env: "Optional[dict[str, str]]" = None,
-                        secret: "Optional[set[str]]" = None,
+                        secret: "Optional[set[str]]" = None, assigned: "Optional[set[str]]" = None,
                         ) -> "Optional[tuple[EnvChanges, list[tuple[str, str]]]]":
     """``overlay``'s declarations applied over ``osenv``: the change set and
     the weakenings, or None (reported) when they cannot be applied, in which
@@ -1111,7 +1111,8 @@ def _apply_declarations(overlay, osenv: "dict[str, str]", own_base: "dict[str, s
     ``host_env`` is dotagents' own environment, where the ``env`` provider
     reads (default ``os.environ``). ``secret`` names the variables of
     ``osenv`` that hold a secret, which no placeholder may read; it is
-    updated with this overlay's."""
+    updated with this overlay's. ``assigned`` gains the variables this overlay
+    set, to whatever value."""
     ctx = _activate.context(overlay, host_env=host_env)
     doc = overlay.document()
     windows = os.name == "nt"
@@ -1153,11 +1154,14 @@ def _apply_declarations(overlay, osenv: "dict[str, str]", own_base: "dict[str, s
     if secret is not None:
         secret.clear()
         secret.update(session.secret)
+    if assigned is not None:
+        assigned.update(session.assigned)
     return out, weakenings
 
 
 def overlay_process_env(scope: Scope, overlay, *, base_env: "Optional[dict[str, str]]" = None,
                         python_scope: "Optional[Scope]" = None, base_path: "Optional[str]" = None,
+                        secret: "Optional[set[str]]" = None, assigned: "Optional[set[str]]" = None,
                         logger=None) -> "Optional[dict[str, str]]":
     """The session's environment for a process ``overlay`` runs (its setup, an MCP
     server, a hook): the base environment, dotagents' own variables, every active
@@ -1170,12 +1174,18 @@ def overlay_process_env(scope: Scope, overlay, *, base_env: "Optional[dict[str, 
     ``python_scope`` names the scope whose venv supplies ``AGENTS_PYTHON`` (the one every env
     script runs under): a caller that must not run a project's Python gives the user scope, and
     the base environment's own ``AGENTS_PYTHON`` is then not trusted. ``base_path`` is the
-    ``PATH`` the interpreters of scripts are found on (default: this process's)."""
+    ``PATH`` the interpreters of scripts are found on (default: this process's).
+
+    ``secret`` and ``assigned``, when given, gain the names of the variables that hold a secret and
+    of those this function or an overlay set, so a caller can leave out what only the base held."""
     from dotagents import _pyvenv
     from dotagents._run import pycache_prefix
 
+    secret = set() if secret is None else secret
+    assigned = set() if assigned is None else assigned
     scope = _absolute_scope(scope)
     env = dict(os.environ if base_env is None else base_env)
+    assigned.update(("AGENTS_HOME", "AGENTS_PYTHON", "PYTHONPYCACHEPREFIX"))
     env["AGENTS_HOME"] = str(scope.user_root)
     if python_scope is not None:
         env.pop("AGENTS_PYTHON", None)
@@ -1191,14 +1201,15 @@ def overlay_process_env(scope: Scope, overlay, *, base_env: "Optional[dict[str, 
     active[overlay.normalized_name] = overlay
     for other in active.values():
         env[other.root_var] = os.path.abspath(str(other.path))
+        assigned.add(other.root_var)
         state = _activate.state_dir(other)
         if state is not None:
             env[_aos.state_variable(other.name)] = str(state)
+            assigned.add(_aos.state_variable(other.name))
     host_env = dict(os.environ if base_env is None else base_env)
-    secret: "set[str]" = set()
     for other in _ordered(list(active.values())):
         found = _apply_declarations(other, env, dict(env), python=interpreter(env), logger=logger,
-                                    base_path=base_path, host_env=host_env, secret=secret)
+                                    base_path=base_path, host_env=host_env, secret=secret, assigned=assigned)
         if found is None:
             if other is overlay:
                 return None
@@ -1213,6 +1224,8 @@ def overlay_process_env(scope: Scope, overlay, *, base_env: "Optional[dict[str, 
     if state is not None:
         env["AOS_OVERLAY_STATE"] = str(state)
         env[_aos.state_variable(overlay.name)] = str(state)
+        assigned.update(("AOS_OVERLAY_STATE", _aos.state_variable(overlay.name)))
+    assigned.update(("AOS_OVERLAY_ROOT", "AOS_OVERLAY_NAME"))
     return env
 
 

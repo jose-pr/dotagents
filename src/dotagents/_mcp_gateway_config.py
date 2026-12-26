@@ -4,10 +4,16 @@ A stdio server starts in its overlay's root. Its ``env`` values are AOS env
 values: a literal, a path under the root, or a secret reference resolved
 through the overlay's grants. ``env_passthrough`` and ``headers_env`` read
 the gateway's own environment only for the variables the overlay's store
-grants it (``grants.env``); the others are not passed."""
+grants it (``grants.env``); the others are not passed.
+
+A stdio server gets the session's environment: what every active overlay
+leaves, in composition order, over a few variables of the gateway's own
+(:data:`BASE_ENV`). Any other variable the gateway holds is the user's, not
+the session's, and reaches a server only through a grant."""
 
 from __future__ import annotations
 
+import logging
 import math
 import os
 import re
@@ -18,12 +24,19 @@ from dotagents._vendor import coqui_aos
 
 from dotagents import _aos
 
+_LOG = logging.getLogger("dotagents.mcp")
 _MAX_LINE = 16 * 1024 * 1024
 _PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 _HTTP_PROTOCOLS = _PROTOCOLS[:-1]
 _TOOL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 _ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _HEADER_NAME = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
+
+
+#: The gateway's own variables every stdio server gets: what a process needs to start, and which
+#: session it is in.
+BASE_ENV = ("PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "TEMP", "TMP", "AGENTS_HOME", "AGENTS_PROJECT_ROOT",
+            "AGENTS_HARNESS", "AGENT")
 
 
 class GatewayConfigError(ValueError):
@@ -34,6 +47,7 @@ class _ServerSpec:
     __slots__ = (
         "overlay", "name", "transport", "command", "args", "url", "env",
         "env_passthrough", "headers_env", "timeout", "skills", "root", "secrets", "resolved",
+        "scope", "source",
     )
 
     def __init__(self, overlay, data):
@@ -54,45 +68,77 @@ class _ServerSpec:
         #: Values resolved from the gateway's environment or a secret, kept
         #: only to remove them from error messages.
         self.resolved = []
+        #: The scope the gateway serves and the :class:`Overlay` that declares this server.
+        self.scope = None
+        self.source = None
 
     def granted(self, variable):
         """Whether the overlay may read ``variable`` from the gateway's environment."""
         return variable in self.secrets.grants.get("env", ())
 
-    def server_env(self, base=None, passed=()):
-        """The ``env`` values: text substituted against ``base`` (what the
-        server receives before them; ``passed`` names its variables taken
-        from the gateway's environment, which no placeholder reads) and the
-        overlay's ``AOS_OVERLAY_ROOT`` and ``AOS_OVERLAY_NAME``, the entries
-        not seeing each other; paths under the root; and secret references.
-        Raises RuntimeError naming the variable when a value cannot be
-        substituted, or a reference resolved and it is not optional."""
+    def session_env(self, host_env):
+        """The finished stack a server of this overlay starts over, and the variables in it that
+        hold a secret. Raises RuntimeError when the overlay's own environment cannot be applied."""
+        from dotagents import _env
+
         windows = os.name == "nt"
-        seen = {"AOS_OVERLAY_NAME": _aos.normalize_name(self.overlay)}
+        own = _aos.Environment({}, windows)
+        for name in BASE_ENV:
+            if name in host_env:
+                own.set(name, host_env[name])
+        if self.source is None:
+            return own.values, set()
+        secret, assigned = set(), set()
+        full = _env.overlay_process_env(self.scope, self.source, base_env=host_env, secret=secret,
+                                        assigned=assigned, logger=_LOG)
+        if full is None:
+            raise RuntimeError("the environment of overlay %s cannot be applied" % self.overlay)
+        fold = str.upper if windows else str
+        keep = {fold(name) for name in assigned.union(BASE_ENV)}
+        return {name: value for name, value in full.items() if fold(name) in keep}, secret
+
+    def server_env(self, session, host_env=None, secret=(), windows=None):
+        """The whole environment the server starts with, and the references and variables not
+        granted (``<provider>:<key>``): ``session`` (whose ``secret`` variables no text reads), the
+        overlay's ``AOS_OVERLAY_ROOT`` and ``AOS_OVERLAY_NAME``, the granted ``env_passthrough``
+        variables of ``host_env``, and the ``env`` values, whose text reads all of these and not
+        each other. Raises :class:`_aos.Refused` naming the variable."""
+        windows = os.name == "nt" if windows is None else windows
+        host = _aos.Environment(host_env or {}, windows)
+        before = _aos.Environment(session, windows, secret=secret)
+        before.set("AOS_OVERLAY_NAME", _aos.normalize_name(self.overlay))
         if self.root is not None:
-            seen["AOS_OVERLAY_ROOT"] = str(self.root)
-        before = _aos.Environment(base or {}, windows, secret=passed, extra=seen)
-        out = {}
+            before.set("AOS_OVERLAY_ROOT", str(self.root))
+        ungranted = set()
+        for name in self.env_passthrough:
+            if not self.granted(name):
+                ungranted.add("env:" + name)
+                continue
+            value = host.get(name)
+            if value is not None:
+                self.resolved.append(value)
+                before.set(name, value, secret=True)
+        out = _aos.Environment(before.values, windows)
         for var, value in self.env.items():
             if isinstance(value, str) or "value" in value:
                 text = value if isinstance(value, str) else value["value"]
                 try:
-                    out[var] = _aos.substitute(text, before.lookup)
+                    out.set(var, _aos.substitute(text, before.lookup))
                 except coqui_aos.Error as error:
-                    raise RuntimeError("MCP server %s: %s cannot be substituted (%s %s)" % (
-                        self.name, var, error.class_.value, ""))
+                    raise _aos.Refused(error.class_.value, var)
             elif "path" in value:
-                out[var] = _aos.resolve_path(str(self.root), value["path"], os.name == "nt")
+                out.set(var, _aos.resolve_path(str(self.root), value["path"], windows))
             else:
                 resolved = self.secrets.resolve(value)
+                if not self.secrets.granted(value):
+                    ungranted.add(_aos.reference_name(value))
                 if resolved is None:
                     if value.get("optional"):
                         continue
-                    raise RuntimeError("MCP server %s: %s cannot be resolved (%s %s)" % (
-                        self.name, var, value.get("provider", "secret"), value.get("key", value.get("secret"))))
+                    raise _aos.Refused("unresolved-reference", var, _aos.reference_name(value))
                 self.resolved.append(resolved)
-                out[var] = resolved
-        return out
+                out.set(var, resolved)
+        return out.values, sorted(ungranted)
 
     def prefix(self, name=None, template=None):
         namespace = name or self.name
@@ -213,5 +259,6 @@ def discover(scope):
                     )
             spec.root = root
             spec.secrets = secrets
+            spec.scope, spec.source = scope, overlay
             specs.append(spec)
     return specs

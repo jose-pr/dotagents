@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import queue
 import shutil
@@ -18,7 +19,7 @@ from dotagents._mcp_gateway_config import (
     _valid_name,
 )
 
-_BASE_ENV = ("PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "TEMP", "TMP")
+_LOG = logging.getLogger("dotagents.mcp")
 _STDERR_LINES = 20
 _STDERR_LINE_BYTES = 2048
 _SHUTDOWN_TIMEOUT = 1
@@ -36,17 +37,16 @@ class _StdioClient:
         self.tools = []
 
     def start(self):
-        env = {key: os.environ[key] for key in _BASE_ENV if key in os.environ}
-        passed = []
-        for key in self.spec.env_passthrough:
-            if key in os.environ and self.spec.granted(key):
-                env[key] = os.environ[key]
-                passed.append(key)
-                self.spec.resolved.append(os.environ[key])
+        session, secret = self.spec.session_env(dict(os.environ))
+        self.spec.resolved.extend(value for name, value in session.items() if name in secret)
+        try:
+            env, ungranted = self.spec.server_env(session, dict(os.environ), secret)
+        except _aos.Refused as refused:
+            raise RuntimeError("its env is refused: %s" % refused) from None
+        if ungranted:
+            _LOG.warning("MCP server %s.%s starts without what its store does not grant: %s",
+                         self.spec.overlay, self.spec.name, ", ".join(ungranted))
         root = str(self.spec.root) if self.spec.root is not None else None
-        if root is not None:
-            env[_aos.root_variable(self.spec.overlay)] = root
-        env.update(self.spec.server_env(env, passed))
         if ("/" in self.spec.command or "\\" in self.spec.command) and root is not None:
             # A relative path under the overlay root, never one outside it.
             command = _aos.resolve_path(root, self.spec.command, os.name == "nt")

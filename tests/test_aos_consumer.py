@@ -223,14 +223,60 @@ def test_an_mcp_servers_env_is_substituted_against_what_it_receives(tmp_path):
         "HOME_DIR": "${AOS_OVERLAY_ROOT}/home", "NAME": "${AOS_OVERLAY_NAME}",
         "A": "a", "B": {"value": "${A:-unset}"}}})
     spec.root = tmp_path
-    assert spec.server_env({"PATH": "/bin"}) == {
-        "HOME_DIR": str(tmp_path) + "/home", "NAME": "docs", "A": "a", "B": "unset"}
-    with pytest.raises(RuntimeError, match="undefined-variable"):
-        _ServerSpec("docs", {"name": "s", "transport": "stdio", "command": "x",
-                             "env": {"X": "${NOPE}"}}).server_env({})
-    with pytest.raises(RuntimeError, match="secret-placeholder"):
-        _ServerSpec("docs", {"name": "s", "transport": "stdio", "command": "x",
-                             "env": {"X": "${PASSED}"}}).server_env({"PASSED": "v"}, ["PASSED"])
+    env, ungranted = spec.server_env({"PATH": "/bin"}, windows=False)
+    assert ungranted == [] and {k: v for k, v in env.items() if not k.startswith("AOS_")} == {
+        "PATH": "/bin", "HOME_DIR": str(tmp_path) + "/home", "NAME": "docs", "A": "a", "B": "unset"}
+
+
+def _probe_server(store, name, extra=""):
+    """An overlay whose stdio server is started by :func:`_started_env` and only writes its environment."""
+    _write(store / "overlays" / name / "overlay.cfg", 'priority = 200\n[env]\nLEVEL = "low"\nTOOL = "t"\n'
+           "[[mcp.servers]]\nname = 'probe'\ntransport = 'stdio'\ncommand = 'python'\n" + extra)
+
+
+def _started_env(store, monkeypatch, name="tool"):
+    """What the gateway would start ``name``'s server with."""
+    from dotagents import _mcp_gateway_clients, _mcp_gateway_config
+
+    seen = {}
+
+    def popen(command, **options):
+        seen.update(options["env"])
+        raise OSError("not started")
+
+    monkeypatch.setattr(_mcp_gateway_clients.subprocess, "Popen", popen)
+    monkeypatch.setattr(_mcp_gateway_clients.shutil, "which", lambda command, path=None: command)
+    spec = next(s for s in _mcp_gateway_config.discover(Scope("user", store)) if s.overlay == name)
+    with pytest.raises(RuntimeError) as stopped:
+        _mcp_gateway_clients._StdioClient(spec).start()
+    return seen, stopped.value
+
+
+def test_an_mcp_server_starts_with_what_the_active_overlays_set(store, monkeypatch):
+    _probe_server(store, "tool", "env = { MODE = '${LEVEL}-${BASE_DOCS}' }\n")
+    _write(store / "overlays" / "base" / "overlay.cfg", 'priority = 100\n[env]\nBASE_DOCS = "docs"\n')
+    _write(store / "overlays" / "over" / "overlay.cfg", 'priority = 900\n[env]\nLEVEL = "high"\n')
+    # The session was already activated: the overlays' values are there, and still theirs.
+    monkeypatch.setenv("LEVEL", "high")
+    monkeypatch.setenv("SHELL_TOKEN", "of the user's shell")
+    env, _error = _started_env(store, monkeypatch)
+    assert env["MODE"] == "high-docs" and env["LEVEL"] == "high" and env["TOOL"] == "t"
+    assert env["OVER_OVERLAY_ROOT"] == str(store / "overlays" / "over")
+    assert env["AOS_OVERLAY_NAME"] == "tool" and env["AOS_OVERLAY_ROOT"] == env["TOOL_OVERLAY_ROOT"]
+    assert "SHELL_TOKEN" not in env, "a variable of the user's shell needs a grant"
+
+
+def test_an_mcp_servers_ungranted_passthrough_is_named_and_not_passed(store, monkeypatch, caplog):
+    _probe_server(store, "tool", "env_passthrough = ['SHELL_TOKEN']\n")
+    monkeypatch.setenv("SHELL_TOKEN", "hidden")
+    env, _error = _started_env(store, monkeypatch)
+    assert "SHELL_TOKEN" not in env and "env:SHELL_TOKEN" in caplog.text and "hidden" not in caplog.text
+
+
+def test_an_mcp_servers_env_error_names_the_variable(store, monkeypatch):
+    _probe_server(store, "tool", "env = { MODE = '${NOPE}' }\n")
+    env, error = _started_env(store, monkeypatch)
+    assert env == {} and "undefined-variable: MODE" in str(error)
 
 
 # --------------------------------------------------------------------------

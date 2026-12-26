@@ -21,7 +21,7 @@ from dotagents import _aos
 from dotagents._overlays import Overlay
 
 VECTORS = Path(os.environ.get("AGENTS_AOS_VECTORS") or Path(__file__).parent / "aos_vectors")
-FILES = ("compose.json", "effective.json")
+FILES = ("compose.json", "effective.json", "servers.json")
 #: The hook vectors, run by test_aos_hook_vectors.py.
 HOOK_FILES = ("hooks.json", "hooks_validation.json")
 
@@ -134,6 +134,37 @@ def test_compose(case):
         else:
             reduced["env"] = env.values
     assert json.loads(json.dumps(reduced)) == expect
+
+
+SERVERS = cases("servers.json")
+
+
+@pytest.mark.parametrize("case", SERVERS, ids=ids(SERVERS))
+def test_server_environment(case):
+    """What a stdio MCP server starts with, over the finished stack."""
+    from dotagents._mcp_gateway_config import _ServerSpec
+
+    overlays, facts, files = case["overlays"], case["facts"], case.get("files", {})
+    windows = facts["os"] == "windows"
+    env = _aos.Environment(facts["base_env"], windows)
+    active = coqui_aos.composition_order(overlays, case["requested"])
+    for identity in active:
+        env.set(Overlay.root_var_for(identity), facts["roots"][identity])
+    contexts = {}
+    for identity in active:
+        tree = files.get(identity, {})
+        contexts[identity] = _context(overlays[identity], dict(facts, files=tree), identity,
+                                      facts["roots"][identity], tree=list(tree))
+        _aos.apply_overlay(env, overlays[identity], contexts[identity], [])
+    declared = overlays[case["identity"]]["mcp"]["servers"]
+    spec = _ServerSpec(case["identity"], next(s for s in declared if s["name"] == case["server"]))
+    spec.root, spec.secrets = facts["roots"][case["identity"]], contexts[case["identity"]].secrets
+    try:
+        values, ungranted = spec.server_env(env.values, facts.get("host_env"), env.secret, windows)
+        got = {"env": values, "ungranted": ungranted}
+    except _aos.Refused as refused:
+        got = {"error": refused.code, "subject": refused.subject}
+    assert got == case["expect"]
 
 
 EFFECTIVE = cases("effective.json")

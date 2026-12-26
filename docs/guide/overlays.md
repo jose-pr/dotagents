@@ -391,9 +391,14 @@ must exist) and the server behind it; that server's tools are then listed as
 several. `dotagents mcp --prefix 'dotagents.{name}'` puts every forwarded name under
 `dotagents.`.
 
-A stdio server starts in its overlay's root and gets `PATH`, `HOME`, `USERPROFILE`,
-`SYSTEMROOT`, `TEMP` and `TMP`, the granted variables in `env_passthrough`, its `env`
-and its overlay's root variable; nothing else of the environment. A manifest that
+A stdio server starts in its overlay's root with the environment the active overlays
+build: every overlay's `env`, env files, env scripts, paths and root variable, in
+composition order. Its own `env` comes last, and its text can read those values
+(`${NAME}`), except one that holds a secret. Of your own shell's variables it gets
+`PATH`, `HOME`, `USERPROFILE`, `SYSTEMROOT`, `TEMP`, `TMP` and the ones that say which
+session it is in; any other needs a grant and a place in `env_passthrough`. An `env`
+entry that cannot be read keeps that server from starting, with a warning that names it.
+A manifest that
 does not validate declares no server; a server that fails to start is left out with a
 warning. Only tools are forwarded.
 

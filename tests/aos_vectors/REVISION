@@ -1,1 +1,1 @@
-Boriken-Dev/agent-overlay-spec 78f84b64e96284b4a14ea2f57139aff5a21f5c0c tests/vectors compose.json, effective.json, hooks.json (and the hook cases of validation.json: hooks_validation.json)
+Boriken-Dev/agent-overlay-spec e640d98146cb48d080a02c94f24fc6b96eb6e17f tests/vectors compose.json, effective.json, hooks.json, servers.json (and the hook cases of validation.json: hooks_validation.json)

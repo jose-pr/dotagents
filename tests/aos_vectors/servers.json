@@ -1,0 +1,938 @@
+{
+  "description": "The environment of a stdio MCP server. Each case gives the 'overlays' by identity, those 'requested', their 'files' where they matter, the consumer's 'facts' (os, base_env, roots, grants, secrets, host_env: the consumer's own environment), and the 'server' of the overlay 'identity'. 'expect' has the whole environment the server starts with and the references and variables not granted, or the class of the error and the variable it is about.",
+  "spec": "spec/v0/mcp.md",
+  "cases": [
+    {
+      "id": "literal",
+      "description": "A literal value, over the session's environment.",
+      "overlays": {
+        "tools": {
+          "mcp": {
+            "servers": [
+              {
+                "name": "docs",
+                "transport": "stdio",
+                "command": "node",
+                "env": {
+                  "MODE": "read-only"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "requested": [
+        "tools"
+      ],
+      "identity": "tools",
+      "server": "docs",
+      "facts": {
+        "os": "linux",
+        "base_env": {
+          "HOME": "/home/u"
+        },
+        "roots": {
+          "tools": "/ov/tools"
+        }
+      },
+      "expect": {
+        "env": {
+          "HOME": "/home/u",
+          "TOOLS_OVERLAY_ROOT": "/ov/tools",
+          "AOS_OVERLAY_NAME": "tools",
+          "AOS_OVERLAY_ROOT": "/ov/tools",
+          "MODE": "read-only"
+        },
+        "ungranted": []
+      }
+    },
+    {
+      "id": "own-env",
+      "description": "Text reads what the server's own overlay declares.",
+      "overlays": {
+        "tools": {
+          "mcp": {
+            "servers": [
+              {
+                "name": "docs",
+                "transport": "stdio",
+                "command": "node",
+                "env": {
+                  "MODE": "${LEVEL}-only"
+                }
+              }
+            ]
+          },
+          "env": {
+            "LEVEL": "read"
+          }
+        }
+      },
+      "requested": [
+        "tools"
+      ],
+      "identity": "tools",
+      "server": "docs",
+      "facts": {
+        "os": "linux",
+        "base_env": {
+          "HOME": "/home/u"
+        },
+        "roots": {
+          "tools": "/ov/tools"
+        }
+      },
+      "expect": {
+        "env": {
+          "HOME": "/home/u",
+          "TOOLS_OVERLAY_ROOT": "/ov/tools",
+          "AOS_OVERLAY_NAME": "tools",
+          "AOS_OVERLAY_ROOT": "/ov/tools",
+          "LEVEL": "read",
+          "MODE": "read-only"
+        },
+        "ungranted": []
+      }
+    },
+    {
+      "id": "earlier-overlay",
+      "description": "And what an earlier overlay set.",
+      "overlays": {
+        "base": {
+          "priority": 100,
+          "env": {
+            "DOCS_HOME": "/srv/docs"
+          }
+        },
+        "tools": {
+          "mcp": {
+            "servers": [
+              {
+                "name": "docs",
+                "transport": "stdio",
+                "command": "node",
+                "env": {
+                  "MODE": "${DOCS_HOME}/api"
+                }
+              }
+            ]
+          },
+          "priority": 200
+        }
+      },
+      "requested": [
+        "base",
+        "tools"
+      ],
+      "identity": "tools",
+      "server": "docs",
+      "facts": {
+        "os": "linux",
+        "base_env": {
+          "HOME": "/home/u"
+        },
+        "roots": {
+          "base": "/ov/base",
+          "tools": "/ov/tools"
+        }
+      },
+      "expect": {
+        "env": {
+          "HOME": "/home/u",
+          "BASE_OVERLAY_ROOT": "/ov/base",
+          "TOOLS_OVERLAY_ROOT": "/ov/tools",
+          "AOS_OVERLAY_NAME": "tools",
+          "AOS_OVERLAY_ROOT": "/ov/tools",
+          "DOCS_HOME": "/srv/docs",
+          "MODE": "/srv/docs/api"
+        },
+        "ungranted": []
+      }
+    },
+    {
+      "id": "later-overlay",
+      "description": "And what a later overlay set, since a server starts once every layer applied.",
+      "overlays": {
+        "over": {
+          "priority": 900,
+          "env": {
+            "LEVEL": "high"
+          }
+        },
+        "tools": {
+          "mcp": {
+            "servers": [
+              {
+                "name": "docs",
+                "transport": "stdio",
+                "command": "node",
+                "env": {
+                  "MODE": "${LEVEL}"
+                }
+              }
+            ]
+          },
+          "priority": 200,
+          "env": {
+            "LEVEL": "low"
+          }
+        }
+      },
+      "requested": [
+        "over",
+        "tools"
+      ],
+      "identity": "tools",
+      "server": "docs",
+      "facts": {
+        "os": "linux",
+        "base_env": {
+          "HOME": "/home/u"
+        },
+        "roots": {
+          "over": "/ov/over",
+          "tools": "/ov/tools"
+        }
+      },
+      "expect": {
+        "env": {
+          "HOME": "/home/u",
+          "OVER_OVERLAY_ROOT": "/ov/over",
+          "TOOLS_OVERLAY_ROOT": "/ov/tools",
+          "AOS_OVERLAY_NAME": "tools",
+          "AOS_OVERLAY_ROOT": "/ov/tools",
+          "LEVEL": "high",
+          "MODE": "high"
+        },
+        "ungranted": []
+      }
+    },
+    {
+      "id": "own-root",
+      "description": "AOS_OVERLAY_ROOT is the server's own overlay's.",
+      "overlays": {
+        "other": {},
+        "tools": {
+          "mcp": {
+            "servers": [
+              {
+                "name": "docs",
+                "transport": "stdio",
+                "command": "node",
+                "env": {
+                  "MODE": "${AOS_OVERLAY_ROOT}/x",
+                  "NAME": "${AOS_OVERLAY_NAME}"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "requested": [
+        "other",
+        "tools"
+      ],
+      "identity": "tools",
+      "server": "docs",
+      "facts": {
+        "os": "linux",
+        "base_env": {
+          "HOME": "/home/u"
+        },
+        "roots": {
+          "other": "/ov/other",
+          "tools": "/ov/tools"
+        }
+      },
+      "expect": {
+        "env": {
+          "HOME": "/home/u",
+          "OTHER_OVERLAY_ROOT": "/ov/other",
+          "TOOLS_OVERLAY_ROOT": "/ov/tools",
+          "AOS_OVERLAY_NAME": "tools",
+          "AOS_OVERLAY_ROOT": "/ov/tools",
+          "MODE": "/ov/tools/x",
+          "NAME": "tools"
+        },
+        "ungranted": []
+      }
+    },
+    {
+      "id": "other-root",
+      "description": "Another overlay's root is read by its root variable.",
+      "overlays": {
+        "other": {},
+        "tools": {
+          "mcp": {
+            "servers": [
+              {
+                "name": "docs",
+                "transport": "stdio",
+                "command": "node",
+                "env": {
+                  "MODE": "${OTHER_OVERLAY_ROOT}/x"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "requested": [
+        "other",
+        "tools"
+      ],
+      "identity": "tools",
+      "server": "docs",
+      "facts": {
+        "os": "linux",
+        "base_env": {
+          "HOME": "/home/u"
+        },
+        "roots": {
+          "other": "/ov/other",
+          "tools": "/ov/tools"
+        }
+      },
+      "expect": {
+        "env": {
+          "HOME": "/home/u",
+          "OTHER_OVERLAY_ROOT": "/ov/other",
+          "TOOLS_OVERLAY_ROOT": "/ov/tools",
+          "AOS_OVERLAY_NAME": "tools",
+          "AOS_OVERLAY_ROOT": "/ov/tools",
+          "MODE": "/ov/other/x"
+        },
+        "ungranted": []
+      }
+    },
+    {
+      "id": "sibling",
+      "description": "The entries of one server's env do not see each other.",
+      "overlays": {
+        "tools": {
+          "mcp": {
+            "servers": [
+              {
+                "name": "docs",
+                "transport": "stdio",
+                "command": "node",
+                "env": {
+                  "LEVEL": "read",
+                  "MODE": "${LEVEL}-only"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "requested": [
+        "tools"
+      ],
+      "identity": "tools",
+      "server": "docs",
+      "facts": {
+        "os": "linux",
+        "base_env": {
+          "HOME": "/home/u"
+        },
+        "roots": {
+          "tools": "/ov/tools"
+        }
+      },
+      "expect": {
+        "error": "undefined-variable",
+        "subject": "MODE"
+      }
+    },
+    {
+      "id": "sibling-shadows",
+      "description": "An entry replaces the overlay's value for the server, and its sibling still reads the overlay's.",
+      "overlays": {
+        "tools": {
+          "mcp": {
+            "servers": [
+              {
+                "name": "docs",
+                "transport": "stdio",
+                "command": "node",
+                "env": {
+                  "LEVEL": "write",
+                  "MODE": "${LEVEL}-only"
+                }
+              }
+            ]
+          },
+          "env": {
+            "LEVEL": "read"
+          }
+        }
+      },
+      "requested": [
+        "tools"
+      ],
+      "identity": "tools",
+      "server": "docs",
+      "facts": {
+        "os": "linux",
+        "base_env": {
+          "HOME": "/home/u"
+        },
+        "roots": {
+          "tools": "/ov/tools"
+        }
+      },
+      "expect": {
+        "env": {
+          "HOME": "/home/u",
+          "TOOLS_OVERLAY_ROOT": "/ov/tools",
+          "AOS_OVERLAY_NAME": "tools",
+          "AOS_OVERLAY_ROOT": "/ov/tools",
+          "LEVEL": "write",
+          "MODE": "read-only"
+        },
+        "ungranted": []
+      }
+    },
+    {
+      "id": "undefined",
+      "description": "An undefined name is an error, and the server does not start.",
+      "overlays": {
+        "tools": {
+          "mcp": {
+            "servers": [
+              {
+                "name": "docs",
+                "transport": "stdio",
+                "command": "node",
+                "env": {
+                  "MODE": "${NOPE}"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "requested": [
+        "tools"
+      ],
+      "identity": "tools",
+      "server": "docs",
+      "facts": {
+        "os": "linux",
+        "base_env": {
+          "HOME": "/home/u"
+        },
+        "roots": {
+          "tools": "/ov/tools"
+        }
+      },
+      "expect": {
+        "error": "undefined-variable",
+        "subject": "MODE"
+      }
+    },
+    {
+      "id": "default",
+      "description": "An operator gives a value for an undefined name.",
+      "overlays": {
+        "tools": {
+          "mcp": {
+            "servers": [
+              {
+                "name": "docs",
+                "transport": "stdio",
+                "command": "node",
+                "env": {
+                  "MODE": "${NOPE:-read-only}"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "requested": [
+        "tools"
+      ],
+      "identity": "tools",
+      "server": "docs",
+      "facts": {
+        "os": "linux",
+        "base_env": {
+          "HOME": "/home/u"
+        },
+        "roots": {
+          "tools": "/ov/tools"
+        }
+      },
+      "expect": {
+        "env": {
+          "HOME": "/home/u",
+          "TOOLS_OVERLAY_ROOT": "/ov/tools",
+          "AOS_OVERLAY_NAME": "tools",
+          "AOS_OVERLAY_ROOT": "/ov/tools",
+          "MODE": "read-only"
+        },
+        "ungranted": []
+      }
+    },
+    {
+      "id": "path",
+      "description": "A path is under the server's overlay.",
+      "overlays": {
+        "tools": {
+          "mcp": {
+            "servers": [
+              {
+                "name": "docs",
+                "transport": "stdio",
+                "command": "node",
+                "env": {
+                  "MODE": {
+                    "path": "conf/docs.toml"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "requested": [
+        "tools"
+      ],
+      "identity": "tools",
+      "server": "docs",
+      "facts": {
+        "os": "linux",
+        "base_env": {
+          "HOME": "/home/u"
+        },
+        "roots": {
+          "tools": "/ov/tools"
+        }
+      },
+      "files": {
+        "tools": {
+          "conf/docs.toml": ""
+        }
+      },
+      "expect": {
+        "env": {
+          "HOME": "/home/u",
+          "TOOLS_OVERLAY_ROOT": "/ov/tools",
+          "AOS_OVERLAY_NAME": "tools",
+          "AOS_OVERLAY_ROOT": "/ov/tools",
+          "MODE": "/ov/tools/conf/docs.toml"
+        },
+        "ungranted": []
+      }
+    },
+    {
+      "id": "path-windows",
+      "description": "With the separator of the OS.",
+      "overlays": {
+        "tools": {
+          "mcp": {
+            "servers": [
+              {
+                "name": "docs",
+                "transport": "stdio",
+                "command": "node",
+                "env": {
+                  "MODE": {
+                    "path": "conf/docs.toml"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "requested": [
+        "tools"
+      ],
+      "identity": "tools",
+      "server": "docs",
+      "facts": {
+        "os": "windows",
+        "base_env": {
+          "USERPROFILE": "C:\\u"
+        },
+        "roots": {
+          "tools": "C:\\ov\\tools"
+        }
+      },
+      "files": {
+        "tools": {
+          "conf/docs.toml": ""
+        }
+      },
+      "expect": {
+        "env": {
+          "USERPROFILE": "C:\\u",
+          "TOOLS_OVERLAY_ROOT": "C:\\ov\\tools",
+          "AOS_OVERLAY_NAME": "tools",
+          "AOS_OVERLAY_ROOT": "C:\\ov\\tools",
+          "MODE": "C:\\ov\\tools\\conf\\docs.toml"
+        },
+        "ungranted": []
+      }
+    },
+    {
+      "id": "windows-name-case",
+      "description": "On Windows a placeholder matches without regard to case.",
+      "overlays": {
+        "tools": {
+          "mcp": {
+            "servers": [
+              {
+                "name": "docs",
+                "transport": "stdio",
+                "command": "node",
+                "env": {
+                  "MODE": "${level}"
+                }
+              }
+            ]
+          },
+          "env": {
+            "LEVEL": "read"
+          }
+        }
+      },
+      "requested": [
+        "tools"
+      ],
+      "identity": "tools",
+      "server": "docs",
+      "facts": {
+        "os": "windows",
+        "base_env": {
+          "USERPROFILE": "C:\\u"
+        },
+        "roots": {
+          "tools": "C:\\ov\\tools"
+        }
+      },
+      "expect": {
+        "env": {
+          "USERPROFILE": "C:\\u",
+          "TOOLS_OVERLAY_ROOT": "C:\\ov\\tools",
+          "AOS_OVERLAY_NAME": "tools",
+          "AOS_OVERLAY_ROOT": "C:\\ov\\tools",
+          "LEVEL": "read",
+          "MODE": "read"
+        },
+        "ungranted": []
+      }
+    },
+    {
+      "id": "secret",
+      "description": "A granted secret reference.",
+      "overlays": {
+        "tools": {
+          "mcp": {
+            "servers": [
+              {
+                "name": "docs",
+                "transport": "stdio",
+                "command": "node",
+                "env": {
+                  "TOKEN": {
+                    "secret": "docs"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "requested": [
+        "tools"
+      ],
+      "identity": "tools",
+      "server": "docs",
+      "facts": {
+        "os": "linux",
+        "base_env": {
+          "HOME": "/home/u"
+        },
+        "roots": {
+          "tools": "/ov/tools"
+        },
+        "grants": {
+          "secret": [
+            "docs"
+          ]
+        },
+        "secrets": {
+          "docs": "s3cret"
+        }
+      },
+      "expect": {
+        "env": {
+          "HOME": "/home/u",
+          "TOOLS_OVERLAY_ROOT": "/ov/tools",
+          "AOS_OVERLAY_NAME": "tools",
+          "AOS_OVERLAY_ROOT": "/ov/tools",
+          "TOKEN": "s3cret"
+        },
+        "ungranted": []
+      }
+    },
+    {
+      "id": "secret-not-granted",
+      "description": "A reference that is not granted, and not optional, is an error.",
+      "overlays": {
+        "tools": {
+          "mcp": {
+            "servers": [
+              {
+                "name": "docs",
+                "transport": "stdio",
+                "command": "node",
+                "env": {
+                  "MODE": {
+                    "provider": "env",
+                    "key": "DOCS_TOKEN"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "requested": [
+        "tools"
+      ],
+      "identity": "tools",
+      "server": "docs",
+      "facts": {
+        "os": "linux",
+        "base_env": {
+          "HOME": "/home/u"
+        },
+        "roots": {
+          "tools": "/ov/tools"
+        },
+        "host_env": {
+          "DOCS_TOKEN": "s3cret"
+        }
+      },
+      "expect": {
+        "error": "unresolved-reference",
+        "subject": "MODE"
+      }
+    },
+    {
+      "id": "secret-optional",
+      "description": "An optional one is left out and listed as not granted.",
+      "overlays": {
+        "tools": {
+          "mcp": {
+            "servers": [
+              {
+                "name": "docs",
+                "transport": "stdio",
+                "command": "node",
+                "env": {
+                  "MODE": {
+                    "provider": "env",
+                    "key": "DOCS_TOKEN",
+                    "optional": true
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "requested": [
+        "tools"
+      ],
+      "identity": "tools",
+      "server": "docs",
+      "facts": {
+        "os": "linux",
+        "base_env": {
+          "HOME": "/home/u"
+        },
+        "roots": {
+          "tools": "/ov/tools"
+        },
+        "host_env": {
+          "DOCS_TOKEN": "s3cret"
+        }
+      },
+      "expect": {
+        "env": {
+          "HOME": "/home/u",
+          "TOOLS_OVERLAY_ROOT": "/ov/tools",
+          "AOS_OVERLAY_NAME": "tools",
+          "AOS_OVERLAY_ROOT": "/ov/tools"
+        },
+        "ungranted": [
+          "env:DOCS_TOKEN"
+        ]
+      }
+    },
+    {
+      "id": "secret-in-text",
+      "description": "Text never reads a variable that holds a secret, the overlay's own included.",
+      "overlays": {
+        "tools": {
+          "mcp": {
+            "servers": [
+              {
+                "name": "docs",
+                "transport": "stdio",
+                "command": "node",
+                "env": {
+                  "MODE": "Bearer ${TOKEN}"
+                }
+              }
+            ]
+          },
+          "env": {
+            "TOKEN": {
+              "secret": "docs"
+            }
+          }
+        }
+      },
+      "requested": [
+        "tools"
+      ],
+      "identity": "tools",
+      "server": "docs",
+      "facts": {
+        "os": "linux",
+        "base_env": {
+          "HOME": "/home/u"
+        },
+        "roots": {
+          "tools": "/ov/tools"
+        },
+        "grants": {
+          "secret": [
+            "docs"
+          ]
+        },
+        "secrets": {
+          "docs": "s3cret"
+        }
+      },
+      "expect": {
+        "error": "secret-placeholder",
+        "subject": "MODE"
+      }
+    },
+    {
+      "id": "passthrough",
+      "description": "A granted variable of the consumer's own environment is passed; one that is not granted is listed, and one that is not set is not passed.",
+      "overlays": {
+        "tools": {
+          "mcp": {
+            "servers": [
+              {
+                "name": "docs",
+                "transport": "stdio",
+                "command": "node",
+                "env": {},
+                "env_passthrough": [
+                  "DOCS_TOKEN",
+                  "OTHER_TOKEN",
+                  "UNSET_TOKEN"
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "requested": [
+        "tools"
+      ],
+      "identity": "tools",
+      "server": "docs",
+      "facts": {
+        "os": "linux",
+        "base_env": {
+          "HOME": "/home/u"
+        },
+        "roots": {
+          "tools": "/ov/tools"
+        },
+        "grants": {
+          "env": [
+            "DOCS_TOKEN",
+            "UNSET_TOKEN"
+          ]
+        },
+        "host_env": {
+          "DOCS_TOKEN": "s3cret",
+          "OTHER_TOKEN": "x"
+        }
+      },
+      "expect": {
+        "env": {
+          "HOME": "/home/u",
+          "TOOLS_OVERLAY_ROOT": "/ov/tools",
+          "AOS_OVERLAY_NAME": "tools",
+          "AOS_OVERLAY_ROOT": "/ov/tools",
+          "DOCS_TOKEN": "s3cret"
+        },
+        "ungranted": [
+          "env:OTHER_TOKEN"
+        ]
+      }
+    },
+    {
+      "id": "passthrough-in-text",
+      "description": "Text never reads a variable that was passed through.",
+      "overlays": {
+        "tools": {
+          "mcp": {
+            "servers": [
+              {
+                "name": "docs",
+                "transport": "stdio",
+                "command": "node",
+                "env": {
+                  "MODE": "Bearer ${DOCS_TOKEN}"
+                },
+                "env_passthrough": [
+                  "DOCS_TOKEN"
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "requested": [
+        "tools"
+      ],
+      "identity": "tools",
+      "server": "docs",
+      "facts": {
+        "os": "linux",
+        "base_env": {
+          "HOME": "/home/u"
+        },
+        "roots": {
+          "tools": "/ov/tools"
+        },
+        "grants": {
+          "env": [
+            "DOCS_TOKEN"
+          ]
+        },
+        "host_env": {
+          "DOCS_TOKEN": "s3cret"
+        }
+      },
+      "expect": {
+        "error": "secret-placeholder",
+        "subject": "MODE"
+      }
+    }
+  ]
+}
