@@ -100,6 +100,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - A skill fetch stopped at its size bound or timeout ends every process Git started, not only Git's own.
   On Windows one still writing made removing the scratch directory fail with `FileNotFoundError`
   instead of reporting that the fetch is too large.
+- `tools/cloud-setup.sh` links the project with the private-sync overlay's `private-sync link`. It looked for
+  the `link-project` command that overlay no longer has, so a new container's project was left unlinked.
 - `build-pyz` works on Python before 3.13: `ruamel.yaml` is vendored at 0.19.1, the first release that needs
   no compiled package.
 

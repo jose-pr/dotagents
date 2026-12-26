@@ -18,8 +18,8 @@
 # rewrite when present, (2) clones (with retry/backoff) or pulls the private repo
 # into ~/.agents, (3) ensures the dotagents CLI is installed, (4) installs every
 # overlay the store's registry names (`overlays add '*'`), then the private-sync
-# OVERLAY if still missing (it supplies `link-project`/`sync-project` -- they are
-# not dotagents commands), (5) links the current project's .agents into the repo,
+# OVERLAY if still missing (it supplies the `private-sync` command, which is not
+# part of dotagents), (5) links the current project's .agents into the repo,
 # (6) wires the private-sync hooks into ~/.claude/settings.json so per-session
 # pull/sync-back actually runs.
 # Safe to run at every container start; never fails hard. It never deletes a
@@ -278,12 +278,10 @@ dg_cli() {
     fi
 }
 
-# --- 4. Install the registry's overlays, and private-sync (it SUPPLIES link-project).
-# Ordering matters: `link-project` is not a dotagents command -- the private-sync
-# overlay ships it (with `sync-project` and their logic). This bootstrap IS the
-# private-sync bootstrap, so the overlay must be installed BEFORE step 5 links.
-# Skipped when already installed (and when the store already provides the command,
-# e.g. a user's own cmds module), so the common path costs nothing.
+# --- 4. Install the registry's overlays, and private-sync. ---------------------
+# The private-sync overlay ships the `private-sync` command step 5 links with, so
+# it is installed first. Skipped when already installed, so the common path costs
+# nothing.
 #
 # The example overlays live in the Boriken-Dev/agent-overlays repository, not in
 # this one -- so fetch its main branch shallowly into a temp dir and point --repo
@@ -294,10 +292,6 @@ dg_cli() {
 # names, still honoured as a fallback so an existing environment keeps working.
 _dg_ovl_remote="${AGENTS_OVERLAYS_REMOTE:-${DOTAGENTS_OVERLAYS_REMOTE:-https://github.com/Boriken-Dev/agent-overlays.git}}"
 _dg_ovl_ref="${AGENTS_OVERLAYS_REF:-${DOTAGENTS_OVERLAYS_REF:-main}}"
-
-_dg_have_link_project() {
-    dg_cli --help 2>/dev/null | grep -q -- "link-project"
-}
 
 # A store that names its overlays in a registry (<store>/dotagents.toml, ...)
 # rather than tracking their copies gets every one of them: `add '*'` installs
@@ -327,22 +321,25 @@ else
             --agents-dir "$AGENTS_DIR" -g \
             || echo "dotagents: private-sync overlay install failed"
     else
-        echo "dotagents: could not fetch the example-overlays branch; private-sync commands unavailable"
+        echo "dotagents: could not fetch the example-overlays branch; the private-sync command is unavailable"
     fi
     rm -rf "$_dg_ovl_tmp" 2>/dev/null
 fi
 
 # --- 5. Link the current project's .agents into the repo. ---------------------
-# `link-project` comes from the overlay added in step 4. Fail with a CLEAR message if it is missing rather than letting the
-# CLI's "unknown subcommand" error scroll past -- the cause is always step 4.
+# `private-sync` is a launcher of the overlay added in step 4; `env` puts it on PATH.
+# If it is missing the cause is always step 4, so say that.
 if [ -d "$PROJECT_DIR" ]; then
-    if _dg_have_link_project; then
-        dg_cli link-project "$PROJECT_DIR" --agents-dir "$AGENTS_DIR" \
-            || echo "dotagents: link-project failed"
-    else
-        echo "dotagents: link-project unavailable -- the private-sync overlay is not installed"
-        echo "dotagents: install it, then re-run: dotagents overlays add private-sync --repo <overlays-checkout>/overlays"
-    fi
+    (
+        _dg_env=$(dg_cli env --agents-dir "$AGENTS_DIR" -g --format export 2>/dev/null) && eval "$_dg_env"
+        if command -v private-sync >/dev/null 2>&1; then
+            private-sync link "$PROJECT_DIR" --agents-dir "$AGENTS_DIR" \
+                || echo "dotagents: could not link $PROJECT_DIR/.agents (private-sync link)"
+        else
+            echo "dotagents: private-sync unavailable -- its overlay is not installed"
+            echo "dotagents: install it, then re-run: dotagents overlays add private-sync --repo <overlays-checkout>/overlays -g"
+        fi
+    )
 fi
 
 # --- 6. Wire the private-sync hooks. -------------------------------------------
