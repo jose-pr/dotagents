@@ -356,3 +356,15 @@ def test_stdout_survives_a_cp1252_console(tmp_path, monkeypatch):
     _write_stdout("arrows \u2194 and an emoji \U0001f600\n")
 
     assert "\u2194" in raw.getvalue().decode("utf-8")
+
+
+def test_a_project_agents_md_over_the_limit_is_warned_about(layout):
+    agents_dir, project_root = layout
+    scope = S(agents_dir, project_root)
+    path = project_root / ".agents" / "AGENTS.md"
+    path.write_text("line\n" * _context.CONTEXT_LINE_LIMIT, encoding="utf-8")
+    assert "Context files over" not in _context.assemble_context(_agents.GeminiAgent(), scope)
+    path.write_text("line\n" * 400, encoding="utf-8")
+    text = _context.assemble_context(_agents.GeminiAgent(), scope)
+    assert "## Context files over 150 lines" in text and "400 lines" in text
+    assert "Context files over" not in _context.assemble_context(_agents.GeminiAgent(), scope, expand_vars=False)

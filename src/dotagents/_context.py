@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 from pathlib import Path
@@ -463,6 +464,44 @@ def _resolve_and_filter_sources(
     return filtered, harness_loads_resolved
 
 
+#: A context file read before every task should fit in about this many lines.
+CONTEXT_LINE_LIMIT = 150
+
+
+def oversize_context(scope: _scope.Scope) -> "list[tuple[Path, int]]":
+    """(file, lines) for each of the project's own `AGENTS.md`/`AGENTS.local.md` files over
+    :data:`CONTEXT_LINE_LIMIT`, whether the harness loads it or ``context`` does."""
+    found: "list[tuple[Path, int]]" = []
+    for level, path, root in scope.paths(
+        {"overlay": "", "default": "AGENTS.md"},
+        {"project": "AGENTS.local.md", "project-root": "AGENTS.local.md"},
+    ):
+        if root is not None or not str(level).startswith("project"):
+            continue
+        try:
+            count = len(path.read_text(encoding="utf-8").splitlines())
+        except (OSError, UnicodeDecodeError):
+            continue
+        if count > CONTEXT_LINE_LIMIT:
+            found.append((path, count))
+    return found
+
+
+def _get_oversize_warning(scope: _scope.Scope) -> str:
+    """:func:`oversize_context` as a markdown section, or ''; also logged."""
+    found = oversize_context(scope)
+    for path, count in found:
+        logging.getLogger(__name__).warning("%s has %d lines, over the %d that fit a file read before every task",
+                                            path, count, CONTEXT_LINE_LIMIT)
+    if not found:
+        return ""
+    return (
+        "\n\n## Context files over %d lines\n" % CONTEXT_LINE_LIMIT
+        + "Move the largest topic of each into a file routed from it.\n"
+        + "\n".join("- `%s` -- %d lines" % item for item in found) + "\n"
+    )
+
+
 def _assemble(
     agent: _agents.Agent, scope: _scope.Scope, inline: bool, expand_vars: bool
 ) -> "tuple[str, list[str]]":
@@ -524,8 +563,11 @@ def assemble_context(
     for text written into a file that may be committed (see
     :func:`_expand_placeholders`)."""
     text, source_paths = _assemble(agent, scope, inline, expand_vars)
+    # A machine path, so never into a file that may be committed.
+    warning = _get_oversize_warning(scope) if expand_vars else ""
     if not source_paths:
-        return ""
+        return warning.lstrip("\n")
+    text += warning
     text += _get_skills_listing(scope)
     text += _get_local_additions_listing(scope)
     if expand_vars:  # a machine path: never into a file that may be committed

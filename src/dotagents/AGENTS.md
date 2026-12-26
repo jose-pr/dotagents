@@ -793,6 +793,10 @@ API:
   ships in a subdirectory other than `skills/`, every store's file at the same
   relative path (`<store>/kb/RUST.md` for the overlay's `kb/RUST.md`), in
   `scope.stores` order. A store's root files never match.
+- `oversize_context(scope) -> list[tuple[Path, int]]` — the project's `AGENTS.md`/`AGENTS.local.md` files over
+  `CONTEXT_LINE_LIMIT` (150) lines, with their line counts; `assemble_context` (not the data form, and only with
+  `expand_vars`) lists them in a "Context files over 150 lines" section and logs a warning, even when the harness
+  already loads every source.
 
 ## `dotagents._agents`
 
