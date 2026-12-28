@@ -107,7 +107,7 @@ def test_tool_hooks_that_fire_for_some_calls_only_are_reported_partial(tmp_path,
     assert "hook-partial guard post-tool" in caplog.text
 
 
-def test_a_hook_that_is_on_is_a_weakening_each_time(tmp_path):
+def test_a_hook_that_is_on_is_a_non_default_setting_each_time(tmp_path):
     rig = Rig(tmp_path, "[hooks]\ncd = {}\n")
     rig.allow()
     from dotagents import _aos

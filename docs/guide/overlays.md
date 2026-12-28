@@ -245,7 +245,7 @@ those are the stores' own files (a store's `pre.*` files run before every overla
 its `env.py` / `env` / `local.env` after them, so they read and override what the
 overlays set). An overlay whose environment cannot be applied (a secret not
 granted, a missing env file) contributes nothing, and `env` says which variable and
-why. Every activation reports the overlay's **weakenings** in one
+why. Every activation reports the overlay's **non-default settings** in one
 warning line -- `unpinned` for an overlay with no pin, `env-sensitive`,
 `env-passthrough`, `secret-read`, `env-script`, ... -- naming variables and paths,
 never values.
@@ -558,7 +558,7 @@ timeout = 120                  # seconds; default 300, 0 for no limit
 interpreter = "python"
 path = "setup/setup.py"
 args = ["--quiet"]
-network = true                 # reported as the weakening setup-network
+network = true                 # the non-default setting setup-network
 ```
 
 - It is told its **phase**, as its first argument (before `args`) and as

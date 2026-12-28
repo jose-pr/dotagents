@@ -1,4 +1,4 @@
-"""Activating installed overlays: pins checked, contexts built, weakenings
+"""Activating installed overlays: pins checked, contexts built, non-default settings
 reported.
 
 An installed overlay is **active** when its manifest's declarations may be
@@ -222,17 +222,17 @@ def context(overlay: Any, *, host_env: "Optional[dict[str, str]]" = None) -> _ao
     )
 
 
-def describe(weakenings: "Iterable[tuple[str, str, str]]") -> str:
+def describe(non_defaults: "Iterable[tuple[str, str, str]]") -> str:
     """``overlay[id subject, ...]`` per overlay, for one report line."""
     by: "dict[str, list[str]]" = {}
-    for overlay, ident, subject in weakenings:
+    for overlay, ident, subject in non_defaults:
         entry = "%s %s" % (ident, subject) if subject else ident
         if entry not in by.setdefault(overlay, []):
             by[overlay].append(entry)
     return "; ".join("%s[%s]" % (name, ", ".join(items)) for name, items in by.items())
 
 
-def report(logger, weakenings: "list[tuple[str, str, str]]") -> None:
-    """Report weakenings ``(overlay, id, subject)``, never silently."""
-    if weakenings and logger is not None:
-        logger.warning("overlay weakenings: %s", describe(weakenings))
+def report(logger, non_defaults: "list[tuple[str, str, str]]") -> None:
+    """Report non-default settings ``(overlay, id, subject)``, never silently."""
+    if non_defaults and logger is not None:
+        logger.warning("overlay non-default settings: %s", describe(non_defaults))

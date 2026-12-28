@@ -1102,7 +1102,7 @@ def _apply_declarations(overlay, osenv: "dict[str, str]", own_base: "dict[str, s
                         secret: "Optional[set[str]]" = None, assigned: "Optional[set[str]]" = None,
                         ) -> "Optional[tuple[EnvChanges, list[tuple[str, str]]]]":
     """``overlay``'s declarations applied over ``osenv``: the change set and
-    the weakenings, or None (reported) when they cannot be applied, in which
+    the non-default settings, or None (reported) when they cannot be applied, in which
     case nothing of the overlay applies. Its env scripts run in
     ``own_base`` (the stack as it stands: the base environment, the root
     variables and what the earlier overlays left) with this overlay's
@@ -1117,9 +1117,9 @@ def _apply_declarations(overlay, osenv: "dict[str, str]", own_base: "dict[str, s
     doc = overlay.document()
     windows = os.name == "nt"
     session = _aos.Environment(osenv, windows, secret=secret or ())
-    weakenings: "list[tuple[str, str]]" = []
+    non_defaults: "list[tuple[str, str]]" = []
     try:
-        scripts = _aos.apply_overlay(session, doc, ctx, weakenings)
+        scripts = _aos.apply_overlay(session, doc, ctx, non_defaults)
     except _aos.Refused as refused:
         if logger:
             logger.error("overlay %s: its environment is not applied: %s %s%s", overlay.name, refused.code,
@@ -1144,7 +1144,7 @@ def _apply_declarations(overlay, osenv: "dict[str, str]", own_base: "dict[str, s
                 own.unset(name)
                 continue
             if _aos.is_sensitive(name):
-                weakenings.append(("env-sensitive", name))
+                non_defaults.append(("env-sensitive", name))
             session.set(name, value)
             own.set(name, value)
     out = EnvChanges(removed=[k for k in osenv if k not in session.values])
@@ -1156,7 +1156,7 @@ def _apply_declarations(overlay, osenv: "dict[str, str]", own_base: "dict[str, s
         secret.update(session.secret)
     if assigned is not None:
         assigned.update(session.assigned)
-    return out, weakenings
+    return out, non_defaults
 
 
 def overlay_process_env(scope: Scope, overlay, *, base_env: "Optional[dict[str, str]]" = None,
@@ -1214,7 +1214,7 @@ def overlay_process_env(scope: Scope, overlay, *, base_env: "Optional[dict[str, 
             if other is overlay:
                 return None
             continue
-        changes, _weakenings = found
+        changes, _non_defaults = found
         env.update(changes)
         for name in changes.removed:
             env.pop(name, None)
@@ -1255,9 +1255,9 @@ def _same_dir(a: str, b: str) -> bool:
         return a == b
 
 
-def _fire_pre_env(overlays, osenv, own_base, scope, weakenings, apply, logger, can_refuse=False):
+def _fire_pre_env(overlays, osenv, own_base, scope, non_defaults, apply, logger, can_refuse=False):
     """Fire the overlays' ``pre-env`` hooks (allowed ones only) and apply their output to ``osenv``
-    through ``apply``; each hook that is on is a ``hook`` weakening, and the ones that are off or
+    through ``apply``; each hook that is on is the non-default setting ``hook``, and the ones that are off or
     that the harness cannot fire are logged, never silently. Returns the ``(overlay, plan)``
     list. A guard that fails stops the session with an error where this build can stop one
     (``can_refuse``: `dotagents launch`, before the harness exists); anywhere else the harness is
@@ -1293,7 +1293,7 @@ def _fire_pre_env(overlays, osenv, own_base, scope, weakenings, apply, logger, c
                          removed=[k for k in osenv if k not in session.values])
     apply(changes)
     for overlay, plan in plans:
-        weakenings.extend((overlay.name, ident, subject) for ident, subject in plan["non_defaults"]
+        non_defaults.extend((overlay.name, ident, subject) for ident, subject in plan["non_defaults"]
                           if ident == "hook")
         reports = reports + _overlay_hooks.unsupported_reports([(overlay, plan)])
     if logger and reports:
@@ -1516,7 +1516,7 @@ def get_environment(
     # (declared or default, unless its store turned them off), in composition
     # order (priority, name, identity). An overlay whose declarations cannot
     # be applied contributes nothing.
-    weakenings: "list[tuple[str, str, str]]" = []
+    non_defaults: "list[tuple[str, str, str]]" = []
     python_now = osenv.get("AGENTS_PYTHON") or sys.executable
     # Before any overlay's declarations: what the `pre-env` hooks start from.
     own_base = dict(osenv)
@@ -1524,19 +1524,19 @@ def get_environment(
     secret: "set[str]" = set()
     # Hooks: the `pre-env` ones fire here, themselves, on every harness; the others fire where
     # the harness calls them (`dotagents hook`). What cannot fire here is reported.
-    hook_plans = _fire_pre_env(overlays, osenv, own_base, scope, weakenings, _apply, logger,
+    hook_plans = _fire_pre_env(overlays, osenv, own_base, scope, non_defaults, _apply, logger,
                                can_refuse_session)
     for overlay in overlays:
         if not _activate.is_pinned(overlay):
-            weakenings.append((overlay.name, "unpinned", ""))
+            non_defaults.append((overlay.name, "unpinned", ""))
         found = _apply_declarations(overlay, osenv, dict(osenv), python=python_now, logger=logger,
                                     host_env=host_env, secret=secret)
         if found is None:
             continue
-        changes, overlay_weakenings = found
+        changes, overlay_non_defaults = found
         _apply(changes)
-        weakenings += [(overlay.name, ident, subject) for ident, subject in overlay_weakenings]
-    _activate.report(logger, weakenings)
+        non_defaults += [(overlay.name, ident, subject) for ident, subject in overlay_non_defaults]
+    _activate.report(logger, non_defaults)
 
     _store_paths()
 

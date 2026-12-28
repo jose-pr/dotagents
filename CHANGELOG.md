@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** what an overlay changes from the defaults is called a non-default setting, as in the specification,
+  no longer a weakening. `overlays show --json` has it under `non_defaults` (was `weakenings`), its text under
+  `non-default:`, and the line logged at each activation reads `overlay non-default settings: ...`. The identifiers
+  (`unpinned`, `env-sensitive`, ...) are unchanged.
+
 ## [0.9.5] - 2026-12-27
 
 ### Added

@@ -232,7 +232,7 @@ dotagents overlays add '*' -g              # everything the repos offer (a store
 dotagents overlays list                    # installed (discovered) + available from the repos
 dotagents overlays sync 'py*'              # refresh installed overlays matching a glob
 dotagents overlays remove python           # delete the overlay dir, unpublish its skills, un-merge its rules
-dotagents overlays show python             # describe one: declarations, digest, pin, weakenings, source (--json)
+dotagents overlays show python             # describe one: declarations, digest, pin, non-default settings, source (--json)
 dotagents mcp --strict                     # serve MCP tools; an add/sync through it allows no hooks
 dotagents overlays hooks private-sync      # its hooks: what runs where, and whether they are allowed
 dotagents overlays allow-hooks private-sync --digest sha256:...   # allow them at that digest (see overlay-hooks)
@@ -286,7 +286,7 @@ dotagents overlays allow-hooks private-sync --digest sha256:...   # allow them a
   too; a same-named project overlay shadows the store's copy), flags a `requires` no
   installed overlay provides or a pin refuses, and lists what the repos offer (`*` =
   installed). **`show`** also names the repo and commit an installed overlay came
-  from, its tree digest and pin, what this machine lacks for it and its weakenings.
+  from, its tree digest and pin, what this machine lacks for it and its non-default settings.
 
 ## context
 
@@ -432,7 +432,7 @@ form and drop names that are not shell identifiers.
    it can run here (`.py`, `.js`, `.mjs`, `.cjs`, then `.ps1` on Windows, `.bash`,
    `.sh` elsewhere) and the ones it declares. An overlay's `pre.env*` and `local.env` mean nothing. An
    overlay whose environment cannot be applied contributes nothing, with an error
-   naming why; the weakenings of every overlay are reported in one warning.
+   naming why; the non-default settings of every overlay are reported in one warning.
 5. **`PATH`** — every store's `bin/` goes to the front, including ones that do not
    exist yet. The order holds even when the calling shell already had some of them,
    and empty or relative inherited entries are dropped. **`PYTHONPATH`** — every

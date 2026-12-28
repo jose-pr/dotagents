@@ -225,7 +225,7 @@ def _prepare(scope, dest_dir: Path, name: str, *, change: str, no_setup=False, d
     plus ``AOS_OVERLAY_ROOT`` / ``AOS_OVERLAY_NAME`` / ``AOS_OVERLAY_STATE``
     (its state directory, where it writes), ``AOS_SETUP_PHASE``, and
     ``AGENTS_HOME`` / ``AGENTS_SCOPE_ROOT`` / ``AGENTS_SCOPE``. The
-    weakenings (``deps-network``, ``unlocked-dependencies``,
+    non-default settings (``deps-network``, ``unlocked-dependencies``,
     ``setup-network``, ``network-not-enforced``: dotagents cannot deny a
     process the network, ``no-timeout``) are reported first. On a
     `--dry-run` the installed dir may not exist yet, so the SOURCE overlay
@@ -246,7 +246,7 @@ def _prepare(scope, dest_dir: Path, name: str, *, change: str, no_setup=False, d
     if variant is None and change != "remove":
         # A default setup.<ext> present that this machine cannot run.
         plan = _aos.plan(overlay.document(), _activate.context(overlay), pinned=True)
-        _activate.report(logger, [(name, ident, subject) for ident, subject in plan["weakenings"]
+        _activate.report(logger, [(name, ident, subject) for ident, subject in plan["non_defaults"]
                                   if ident == "script-not-run"])
     if variant is None and not dependencies:
         return 0
@@ -266,7 +266,7 @@ def _prepare(scope, dest_dir: Path, name: str, *, change: str, no_setup=False, d
     if phase is None:
         return 0
     plan = _aos.plan(overlay.document(), _activate.context(overlay), pinned=True)
-    _activate.report(logger, [(name, ident, subject) for ident, subject in plan["weakenings"]])
+    _activate.report(logger, [(name, ident, subject) for ident, subject in plan["non_defaults"]])
     keys = [_aos.environment_key(d, overlay.normalized_name) for d in dependencies]
     logger.info("preparing %s: %s", name, phase)
     if phase == "install":
@@ -1303,7 +1303,7 @@ class OverlayShow(_RepoArgs):
     routing, rules, context, environment, path additions, runtime, setup,
     scripts, harness hints) and whether it was refused; the integrity part
     its tree digest, its pin and whether the two agree; then what this
-    machine lacks for it and its weakenings (the AOS ids, reported every
+    machine lacks for it and its non-default settings (the AOS ids, reported every
     time). For an installed overlay, also the repo and commit it was
     installed from and any ``requires`` no installed overlay provides.
 
@@ -1362,10 +1362,10 @@ class OverlayShow(_RepoArgs):
             # A requirements file only partly hashed: `refused` says so; the rest is shown without it.
             unread = dict(doc, defaults=dict(doc.get("defaults", {}), deps=False))
             plan = _aos.plan(unread, ctx, pinned=pin is not None, scripts=env_scripts)
-        weakenings = list(plan["weakenings"])
+        non_defaults = list(plan["non_defaults"])
         activation = _aos.effective(doc, ctx, base_env={}, pinned=pin is not None)
         if activation.error is None:
-            weakenings += [w for w in activation.weakenings if w not in weakenings]
+            non_defaults += [w for w in activation.non_defaults if w not in non_defaults]
         info = {
             "name": overlay.name,
             "where": where,
@@ -1405,7 +1405,7 @@ class OverlayShow(_RepoArgs):
                 {"name": e.name, "origin": e.origin.value, "source": e.source, "pin": e.pin}
                 for e in overlay.skills_elsewhere()
             ],
-            "weakenings": [list(w) for w in weakenings],
+            "non_defaults": [list(w) for w in non_defaults],
             "files": len(overlay.members()) if digest else None,
         }
         if self.json:
@@ -1462,8 +1462,8 @@ class OverlayShow(_RepoArgs):
             lines.append("  REFUSED:     %s" % info["refused"])
         if info["missing"]:
             lines.append("  lacking:     %s" % "; ".join(info["missing"]))
-        lines.append("  weakenings:  %s" % listed(
-            "%s %s" % (ident, subject) if subject else ident for ident, subject in weakenings))
+        lines.append("  non-default: %s" % listed(
+            "%s %s" % (ident, subject) if subject else ident for ident, subject in non_defaults))
         _write_stdout("\n".join(lines) + "\n")
         return 0
 

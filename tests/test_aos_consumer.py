@@ -1,7 +1,7 @@
 """dotagents as an AOS consumer: what an overlay declares is applied, and only
 that; pins, grants and the env-script opt-in come from the store's own
 configuration; text values are substituted; setup is told its phase and
-writes into a state directory; weakenings
+writes into a state directory; non-default settings
 are reported; what this machine lacks refuses an install before it starts.
 
 tmp dirs only; the conftest isolates the home and the stores.
@@ -154,7 +154,7 @@ def test_an_overlay_cannot_set_another_overlays_root(store):
     assert env["TARGET_OVERLAY_ROOT"] == str(store / "overlays" / "target")
 
 
-def test_unpinned_and_sensitive_weakenings_are_reported(store, caplog):
+def test_unpinned_and_sensitive_non_defaults_are_reported(store, caplog):
     _write(store / "overlays" / "tool" / "overlay.cfg", '[env]\nNODE_OPTIONS = "--x"\n')
     with caplog.at_level(logging.WARNING):
         _env_of(store)
@@ -437,14 +437,14 @@ def test_a_pinned_copy_holding_a_cache_is_refused(tmp_path, store, caplog):
     assert "__pycache__" in caplog.text
 
 
-def test_show_reports_digest_pin_and_weakenings(tmp_path, store, capsys):
+def test_show_reports_digest_pin_and_non_defaults(tmp_path, store, capsys):
     src = _source(tmp_path)
     assert _add(src, store, "docs") == 0
     capsys.readouterr()
     _run(OverlayShow, name="docs", repo=[str(src)], global_scope=True, agents_dir=store, json=True)
     info = json.loads(capsys.readouterr().out)
     assert info["digest"] == _aos.tree_digest(src / "docs") and info["pin"] is None
-    assert ["unpinned", ""] in info["weakenings"]
+    assert ["unpinned", ""] in info["non_defaults"]
 
 
 # --------------------------------------------------------------------------

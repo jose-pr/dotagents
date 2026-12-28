@@ -204,7 +204,7 @@ def test_effective(case):
         got = dict(result.plan)
         got["env"] = result.env.values
         got["env_scripts"] = result.scripts
-        got["non_defaults"] = sorted({tuple(w) for w in result.weakenings})
+        got["non_defaults"] = sorted({tuple(w) for w in result.non_defaults})
         if "change" in facts:
             expect = {key: value for key, value in expect.items() if key not in PREPARATION}
     assert strict(json.loads(json.dumps(got))) == strict(expect)

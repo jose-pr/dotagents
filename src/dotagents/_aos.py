@@ -401,7 +401,7 @@ class Context(object):
 
 
 def _apply_mapping(env: Environment, mapping: "dict[str, Any]", ctx: Context,
-                   weakenings: "list[tuple[str, str]]") -> None:
+                   non_defaults: "list[tuple[str, str]]") -> None:
     # Mapping order carries no meaning: every entry, its if_unset and its
     # placeholders see the environment as it was before the mapping.
     before = env.copy()
@@ -430,16 +430,16 @@ def _apply_mapping(env: Environment, mapping: "dict[str, Any]", ctx: Context,
                 raise Refused("unresolved-reference", name,
                               "%s %s" % (provider, entry.get("secret", entry.get("key"))))
             if entry.get("provider") == "env":
-                weakenings.append(("env-passthrough", entry["key"]))
+                non_defaults.append(("env-passthrough", entry["key"]))
             else:
-                weakenings.append(("secret-read", reference_name(entry)))
+                non_defaults.append(("secret-read", reference_name(entry)))
         if is_sensitive(name):
-            weakenings.append(("env-sensitive", name))
+            non_defaults.append(("env-sensitive", name))
         env.set(name, value, secret=secret)  # type: ignore[arg-type]
 
 
 def _apply_dotenv(env: Environment, lines: "list[tuple[str, str, bool]]",
-                  weakenings: "list[tuple[str, str]]") -> None:
+                  non_defaults: "list[tuple[str, str]]") -> None:
     """A ``dotenv`` file's lines in order, each substituted against the
     environment the earlier lines left."""
     for name, text, literal in lines:
@@ -450,12 +450,12 @@ def _apply_dotenv(env: Environment, lines: "list[tuple[str, str, bool]]",
         except Error as error:
             raise Refused(error.class_.value, name)
         if is_sensitive(name):
-            weakenings.append(("env-sensitive", name))
+            non_defaults.append(("env-sensitive", name))
         env.set(name, value)
 
 
 def apply_paths(env: Environment, paths: "list[dict[str, Any]]", ctx: Context,
-                weakenings: "list[tuple[str, str]]") -> None:
+                non_defaults: "list[tuple[str, str]]") -> None:
     """``paths``: per variable, this overlay's ``prepend`` entries, the
     other components (empty ones and these entries dropped), its ``append``
     entries."""
@@ -471,7 +471,7 @@ def apply_paths(env: Environment, paths: "list[dict[str, Any]]", ctx: Context,
     for key, entries in grouped.items():
         variable = names[key]
         if is_sensitive(variable) and variable.upper() not in PATH_VARIABLES:
-            weakenings.append(("env-sensitive", variable))
+            non_defaults.append(("env-sensitive", variable))
         prepend: "list[str]" = []
         append: "list[str]" = []
         seen: "set[str]" = set()
@@ -623,7 +623,7 @@ def default_script(
 
 
 def apply_overlay(env: Environment, manifest: "dict[str, Any]", ctx: Context,
-                  weakenings: "list[tuple[str, str]]") -> "list[dict[str, Any]]":
+                  non_defaults: "list[tuple[str, str]]") -> "list[dict[str, Any]]":
     """Steps 2.1 to 2.3 of the order of application -- the overlay's env
     files for this OS, its ``env``, its ``paths``, each after its defaults --
     applied to ``env``. Returns the env scripts that run next (the default
@@ -650,27 +650,27 @@ def apply_overlay(env: Environment, manifest: "dict[str, Any]", ctx: Context,
             if os_matches(item, ctx.os):
                 found = read_env_file(item, ctx, listed)
                 if isinstance(found, list):
-                    _apply_dotenv(env, found, weakenings)
+                    _apply_dotenv(env, found, non_defaults)
                 else:
-                    _apply_mapping(env, found, ctx, weakenings)
-        _apply_mapping(env, manifest.get("env", {}), ctx, weakenings)
+                    _apply_mapping(env, found, ctx, non_defaults)
+        _apply_mapping(env, manifest.get("env", {}), ctx, non_defaults)
     finally:
         env.extra = outer
-    apply_paths(env, paths, ctx, weakenings)
+    apply_paths(env, paths, ctx, non_defaults)
     scripts: "list[dict[str, Any]]" = []
     if ctx.env_scripts_enabled:
         chosen, _configured, present, others = default_script(
             manifest, "env_scripts", "env", ctx.files, ctx.os, ctx.interpreters)
         if chosen is None:
-            weakenings.extend(("script-not-run", path) for path in present)
+            non_defaults.extend(("script-not-run", path) for path in present)
         for script in ([chosen] if chosen else []) + others:
             if os_matches(script, ctx.os):
                 selected = {"interpreter": script["interpreter"], "path": script["path"],
                             "args": list(script.get("args", [])), "timeout": script.get("timeout", 60)}
                 scripts.append(selected)
-                weakenings.append(("env-script", script["path"]))
+                non_defaults.append(("env-script", script["path"]))
                 if selected["timeout"] == 0:
-                    weakenings.append(("no-timeout", script["path"]))
+                    non_defaults.append(("no-timeout", script["path"]))
     return scripts
 
 
@@ -702,32 +702,32 @@ def plan(manifest: "dict[str, Any]", ctx: Context, *, pinned: bool, enforces_net
     environment: whether the OS is supported, the selected setup (with its
     defaults), Python and Node variants, the dependency files
     (:func:`dependencies_of`), the interpreters and commands a probe looks
-    for, the references not granted, and the weakenings (not counting the
+    for, the references not granted, and the non-default settings (not counting the
     environment's own). ``scripts`` are the env scripts that will run.
     Raises :class:`Refused` for a requirements file only partly hashed."""
     os_name = ctx.os
-    weakenings: "list[tuple[str, str]]" = []
+    non_defaults: "list[tuple[str, str]]" = []
     if not pinned:
-        weakenings.append(("unpinned", ""))
+        non_defaults.append(("unpinned", ""))
     runtime = manifest.get("runtime", {})
     setup, not_run = setup_of(manifest, ctx.files, os_name, ctx.interpreters)
-    weakenings.extend(("script-not-run", path) for path in not_run)
+    non_defaults.extend(("script-not-run", path) for path in not_run)
     if setup is not None:
         if setup["network"]:
-            weakenings.append(("setup-network", setup["path"]))
+            non_defaults.append(("setup-network", setup["path"]))
         elif not enforces_network:
-            weakenings.append(("network-not-enforced", setup["path"]))
+            non_defaults.append(("network-not-enforced", setup["path"]))
         if setup["timeout"] == 0:
-            weakenings.append(("no-timeout", setup["path"]))
+            non_defaults.append(("no-timeout", setup["path"]))
     python = first_variant(runtime.get("python", []), os_name)
     if python is not None:
         python = {key: value for key, value in python.items() if key != "os"}
     dependencies = dependencies_of(manifest, ctx.files, os_name, ctx.read)
     for dependency in dependencies:
         # Installing fetches packages: it needs the network, locked or not.
-        weakenings.append(("deps-network", dependency["file"]))
+        non_defaults.append(("deps-network", dependency["file"]))
         if dependency["lock"] is None:
-            weakenings.append(("unlocked-dependencies", dependency["file"]))
+            non_defaults.append(("unlocked-dependencies", dependency["file"]))
     node = first_variant(runtime.get("node", []), os_name)
     if node is not None:
         node = {key: value for key, value in node.items() if key != "os"}
@@ -761,16 +761,16 @@ def plan(manifest: "dict[str, Any]", ctx: Context, *, pinned: bool, enforces_net
                 if not secrets.granted(value):
                     ungranted.add(reference_name(value))
                 elif value.get("provider") == "env":
-                    weakenings.append(("env-passthrough", value["key"]))
+                    non_defaults.append(("env-passthrough", value["key"]))
                 else:
-                    weakenings.append(("secret-read", reference_name(value)))
+                    non_defaults.append(("secret-read", reference_name(value)))
         for name in list(server.get("env_passthrough", [])) + list(server.get("headers_env", {}).values()):
             if name in secrets.grants.get("env", ()):
-                weakenings.append(("env-passthrough", name))
+                non_defaults.append(("env-passthrough", name))
             else:
                 ungranted.add("env:" + name)
         if insecure_url(server.get("url", "")):
-            weakenings.append(("plain-transport", server["name"]))
+            non_defaults.append(("plain-transport", server["name"]))
     for entry in manifest.get("env", {}).values():
         if is_reference(entry) and entry.get("optional") and not secrets.granted(entry):
             ungranted.add(reference_name(entry))
@@ -782,23 +782,23 @@ def plan(manifest: "dict[str, Any]", ctx: Context, *, pinned: bool, enforces_net
         "dependencies": dependencies,
         "needs": {"interpreters": sorted(interpreters), "commands": sorted(commands)},
         "ungranted": sorted(ungranted),
-        "weakenings": weakenings,
+        "non_defaults": non_defaults,
     }
 
 
 class Activation(object):
     """What :func:`effective` found for one overlay: the ``error`` that
     refused it, or its environment, the env scripts to run, the rest of
-    :func:`plan` and every weakening as ``(id, subject)``."""
+    :func:`plan` and every non-default setting as ``(id, subject)``."""
 
     def __init__(self, *, error: "Optional[Refused]" = None, env: "Optional[Environment]" = None,
                  scripts: "Optional[list[dict[str, Any]]]" = None, plan: "Optional[dict[str, Any]]" = None,
-                 weakenings: "Optional[list[tuple[str, str]]]" = None):
+                 non_defaults: "Optional[list[tuple[str, str]]]" = None):
         self.error = error
         self.env = env
         self.scripts = scripts or []
         self.plan = plan or {}
-        self.weakenings = weakenings or []
+        self.non_defaults = non_defaults or []
 
 
 def effective(manifest: "dict[str, Any]", ctx: Context, *, base_env: "dict[str, str]", pinned: bool,
@@ -810,14 +810,14 @@ def effective(manifest: "dict[str, Any]", ctx: Context, *, base_env: "dict[str, 
     env.set(root_variable(ctx.identity), ctx.root)
     if ctx.state is not None:
         env.set(state_variable(ctx.identity), ctx.state)
-    weakenings: "list[tuple[str, str]]" = []
+    non_defaults: "list[tuple[str, str]]" = []
     try:
-        scripts = apply_overlay(env, manifest, ctx, weakenings)
+        scripts = apply_overlay(env, manifest, ctx, non_defaults)
         found = plan(manifest, ctx, pinned=pinned, enforces_network=enforces_network, scripts=scripts)
     except Refused as refused:
         return Activation(error=refused)
-    weakenings = found.pop("weakenings") + weakenings
-    return Activation(env=env, scripts=scripts, plan=found, weakenings=weakenings)
+    non_defaults = found.pop("non_defaults") + non_defaults
+    return Activation(env=env, scripts=scripts, plan=found, non_defaults=non_defaults)
 
 
 def asked_versions(runtime: str, text: "Optional[str]") -> "dict[str, str]":

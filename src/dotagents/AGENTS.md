@@ -51,7 +51,7 @@ and an error saying a command is required, and exits 2.
 | `overlays remove NAME... [-g] [--force] [--no-setup] [--setup-timeout S] [--no-venv] [--yes] [--dry-run]` | Run each overlay's setup in its `remove` phase when a preparation succeeded here (a failure is reported and the removal goes ahead), delete the overlay dirs, their state and preparation records, rebuild the environments they were in without them (an isolated one, or one left empty, deleted), unpublish the skills they published, recompose the block, rewrite the venv layering (installed requirements stay). Refuses an overlay another installed overlay requires unless `--force`. No name: exit 2. |
 | `overlays sync [GLOB] [-g] [--repo SPEC]... [--copy] [--no-setup] [--setup-timeout S] [--no-venv] [--skill-catalog LABEL=FILE\|URL]... [--yes] [--dry-run]` | Refresh installed overlays from the repo recorded at install (`--repo` replaces it), checked as `add` checks a source: the install is made to hold exactly the overlay's members (new and changed files land, everything else goes, caches and setup output left inside it included); a file edited here is backed up first under `<store>/install_backup/<timestamp>/overlays/<name>/`. Installs new `requires`, then prepares each synced overlay in its `sync` phase (`install` when no preparation succeeded here yet), whether its digest changed or not: its environments rebuilt, then its setup. Exits 1 when an overlay's repo cannot be loaded, its source lies inside `<store>/overlays/` or is refused, or its dependencies or setup fail. |
 | `overlays list [-g] [--repo SPEC]... [--json]` | Installed overlays per store (shadowed copies marked, unmet `requires` and refused overlays flagged) and what the repos offer. |
-| `overlays show NAME [-g] [--repo SPEC]... [--json]` | One overlay: the copy a session would use, else the source's; its declarations, a refused manifest's problems, tree digest, pin, what this machine lacks for it, its weakenings, skills, member count, recorded source and commit. No name: exit 2. |
+| `overlays show NAME [-g] [--repo SPEC]... [--json]` | One overlay: the copy a session would use, else the source's; its declarations, a refused manifest's problems, tree digest, pin, what this machine lacks for it, its non-default settings, skills, member count, recorded source and commit. No name: exit 2. |
 | `overlays hooks [NAME] [-g]` | An installed overlay's hooks (every overlay with some, without a name): per event the script and its settings, whether the hooks are allowed at the overlay's current digest, and per harness whether the event fires natively, is fired by dotagents itself (`pre-env`) or cannot fire. |
 | `overlays add` / `overlays sync` `[--no-hooks]` | Besides installing, allow the overlay's hooks at the digest installed and log which are on (event, script); `--no-hooks` installs without allowing and remembers it. A sync that changes the digest allows the new one; hooks `revoke-hooks` turned off stay off across syncs until `allow-hooks` or a fresh `add`; an install made through the MCP tool allows nothing and says so. |
 | `overlays allow-hooks NAME [--digest D] [--no-prompt] [-g]` | Show the same, then allow the overlay's hooks at digest `D`, which must be the current one: without `--digest` it prints the digest to pass and allows nothing (exit 0); a wrong digest exits 2. Then it asks at the terminal itself (`/dev/tty`, `CONIN$`): `allow NAME` to confirm; `--no-prompt` is for the user's own setup script. It refuses (exit 2) inside an agent harness's session and is not an MCP tool. The allowance is kept in the user store (`overlays/.dotagents-state/hooks-allowed.json`), one digest per overlay and store, and is only as strong as an agent's lack of write access to the user store. |
@@ -198,16 +198,16 @@ revision in `REVISION`). A refusal from `coqui_aos` is a `coqui_aos.Error` with 
   is `Refused`), `default_script(manifest, field, stem, files, os_name,
   interpreters) -> (entry, configured, present, others)`, `setup_of(manifest, files,
   os_name, interpreters) -> (variant, not_run)`.
-- Applying: `apply_paths(env, paths, ctx, weakenings)`, `read_env_file(item, ctx,
-  listed)`, `apply_overlay(env, manifest, ctx, weakenings) -> list[env script]`
+- Applying: `apply_paths(env, paths, ctx, non_defaults)`, `read_env_file(item, ctx,
+  listed)`, `apply_overlay(env, manifest, ctx, non_defaults) -> list[env script]`
   (env files, `env`, paths, each after its defaults, text values substituted as they
   are set; a secret-sourced variable never read and marked in `env.secret`; the
   default env script then the declared ones; raises `Refused`),
   `plan(manifest, ctx, *, pinned, enforces_network=False, scripts=None) -> dict`
   (the OS, setup, runtimes, dependency files, interpreters and commands needed, the
-  references not granted, the weakenings), `class Activation`, `effective(manifest,
+  references not granted, the non-default settings), `class Activation`, `effective(manifest,
   ctx, *, base_env, pinned, enforces_network=False) -> Activation` (`error`, `env`,
-  `scripts`, `plan`, `weakenings`).
+  `scripts`, `plan`, `non_defaults`).
 - Package environments: `asked_versions(runtime, text)`, `environment_key(dependency,
   identity)`, `environments(members, removed=()) -> dict` (`environments`,
   `conflicts`, `blocked`, `left`), `insecure_url(url)`.
@@ -260,7 +260,7 @@ Which installed overlays are active, and how each is applied.
   from inside it, its store's grants and secrets (`env` provider: `host_env`,
   default `os.environ`), its env-script opt-in, its default paths, its state
   directory and its environments' packages directories (`_deps.packages_for`).
-- `describe(weakenings)`, `report(logger, weakenings)` — one warning line,
+- `describe(non_defaults)`, `report(logger, non_defaults)` — one warning line,
   `overlay[id subject, ...]; ...`.
 
 ## `dotagents._policy`
@@ -647,7 +647,7 @@ Assembly order (`get_environment`): identity (`stamp_identity`), then the roots
 and every active overlay's root and state variables, then the overlays'
 declarations in composition order (`_apply_declarations`: env files, `env`,
 default paths then `paths`, env scripts when enabled; an overlay that cannot be
-applied contributes nothing, with an error naming why; weakenings reported in
+applied contributes nothing, with an error naming why; non-default settings reported in
 one warning), then the stores' `bin` on `PATH`, then `PYTHONPATH` /
 `AGENTS_PYTHONPATH`, then the stores' env files, then the proxy model. `PATH`:
 every store's `bin` prepended, then, first of all, the active
