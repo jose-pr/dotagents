@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-29
+
 ### Changed
 
 - **Breaking:** what an overlay changes from the defaults is called a non-default setting, as in the specification,
@@ -1996,7 +1998,8 @@ Patch release: the PATH/POSIX-conversion fix above (the only change since 0.3.0)
   affected module sources (`dotagents.cli`, `duho.presets`) to extracted temp files
   before dispatch; a no-op for a plain install.
 
-[Unreleased]: https://github.com/jose-pr/dotagents/compare/v0.9.5...HEAD
+[Unreleased]: https://github.com/jose-pr/dotagents/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/jose-pr/dotagents/compare/v0.9.5...v0.10.0
 [0.9.5]: https://github.com/jose-pr/dotagents/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/jose-pr/dotagents/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/jose-pr/dotagents/compare/v0.9.2...v0.9.3
