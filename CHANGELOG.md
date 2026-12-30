@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `overlays allow-hooks --help` says when the command is needed: `overlays add` and `overlays sync` already allow the
+  hooks they install.
+
 ## [0.10.0] - 2026-12-29
 
 ### Changed

@@ -1807,8 +1807,9 @@ class OverlayAllowHooks(DotAgentsArgs):
     """Allow an installed overlay's hooks at its current digest.
 
     The allowance is the user's own (kept in the user store, never in an overlay or a project);
-    there is one digest per overlay, so any change to the overlay turns its hooks off until this
-    is run again.
+    there is one digest per overlay. `overlays add` and `overlays sync` allow the hooks at the digest
+    they install, so this is needed only after a change made some other way (a hand edit), an install
+    with `--no-hooks` or through the MCP tool, or a `revoke-hooks`.
 
     Run it once to see what would be allowed and the digest; run it again with `--digest` set to
     that digest, and confirm at the terminal, to allow them. It refuses to run inside an agent
